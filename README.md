@@ -25,8 +25,8 @@ This is a personal project, provided as is. Using it is at your own risk.
 ## Requirements
 
 - A 2022 Honda CR-V head unit running Android 4.2.2 (tested on one `MY16ADA` unit; other models and software versions may differ). It could work on similar Honda head units, but I haven't tested. Feel free to try and adapt it to your own!
-- Root access on the head unit, needed for turn directions
-- To build: Windows, a JDK, and Android SDK build tools 35.0.0 with platform 34
+- ADB access to the head unit for installing, and root access for turn directions.
+- To build: Windows, a JDK (the one in Android Studio works), and the Android SDK with build tools 35.0.0, platform 34 and platform-tools (for `adb`)
 
 ## Build and install
 
@@ -37,11 +37,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 adb install -r .\build\custom-dash.apk
 ```
 
+If the script can't find your SDK or JDK, pass `-AndroidSdk <path>` or `-JavaHome <path>`.
+
 The first build creates a local signing key in `build\`. Keep it, or later builds cannot update the installed app.
 
 A first install over ADB may be refused by Honda's app whitelist. If so, copy the APK to the head unit and install it with the preinstalled Honda Installer.
 
-Open the app once after installing, then select the Navigation page on the cluster. **Show demo** previews the layout without CarPlay.
+Open the app once after installing (it has no name, so look for the speedometer icon), then select the Navigation page on the cluster. **Show demo** previews the layout without CarPlay.
 
 I use ADB over Wi-Fi, since wired CarPlay takes up the USB port. I connect my laptop and head unit to my iPhone's hotspot, then run `adb connect <head-unit-ip>:5555`. It works great! Only do this on a network you trust.
 
