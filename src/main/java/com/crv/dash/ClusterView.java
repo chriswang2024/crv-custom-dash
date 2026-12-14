@@ -1,0 +1,291 @@
+package com.crv.dash;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.text.TextPaint;
+import android.text.TextUtils;
+import android.view.View;
+
+/**
+ * The cluster card: artwork, metadata and progress, drawn on an 800 x 480 logical canvas. With a
+ * navigation banner it switches to SplitCard's two-card layout.
+ */
+final class ClusterView extends View {
+    static final String NO_SONG = "No Media Playing";
+
+    // Optional font of your own, added at build time from local/assets (see build.ps1). It is not in the repository.
+    private static final String PERSONAL_FONT_ASSET = "fonts/personal.otf";
+    // The font the project ships with.
+    private static final String DEFAULT_FONT_ASSET = "fonts/Inter-Bold.ttf";
+    // Loaded once, the first time it is needed, and shared by the whole app.
+    private static Typeface appTypeface;
+
+    private static final float CENTER_X = 355;
+    // Top edge of the card. Moved down from 20 to keep the card clear of the speedometer. Other edges are unchanged.
+    private static final float PANEL_TOP = 30;
+    private static final float PANEL_BOTTOM = 162;
+    private static final float PANEL_LEFT = 140;
+    private static final float PANEL_RIGHT = 570;
+    // The factory Navigation page draws a "Turn by Turn" title above the cards and a perspective grid under them
+    // (seen at x 128..572, y 162..207). This black area covers both, with some margin, in both layouts.
+    private static final RectF PAGE_COVER = new RectF(100, 0, 700, 240);
+    // Both layouts are drawn this far below their coordinates, to clear the speedometer (about 3 mm on the
+    // cluster). The page cover does not move.
+    private static final float CARD_DROP = 16;
+    private static final float TEXT_WIDTH = 382;
+    // Artwork is a 130 x 130 square at the top left of the card (x 140..270, y 30..160).
+    // The art is drawn as one rounded rect with the shader.
+    private static final float ART_LEFT = PANEL_LEFT;
+    private static final float ART_TOP = PANEL_TOP;
+    private static final float ART_SIZE = 130;
+    private static final float ART_RIGHT = ART_LEFT + ART_SIZE;
+    // Artwork corner radius as a fraction of its side, as on CarPlay's Now Playing screen (about 11 px on a 246 px cover).
+    static final float ART_CORNER = 0.045f;
+    private static final float ART_RADIUS = ART_SIZE * ART_CORNER;
+    // Text column to the right of the artwork: 16 units after the art and 14 units before the card's right edge.
+    private static final float COLUMN_LEFT_WITH_ART = ART_RIGHT + 16;
+    private static final float COLUMN_RIGHT_WITH_ART = PANEL_RIGHT - 14;
+    private static final float TEXT_CENTER_WITH_ART = (COLUMN_LEFT_WITH_ART + COLUMN_RIGHT_WITH_ART) / 2;
+    private static final float TEXT_WIDTH_WITH_ART = COLUMN_RIGHT_WITH_ART - COLUMN_LEFT_WITH_ART;
+    // Progress bar and time labels without artwork. These keep their earlier positions.
+    private static final float BAR_LEFT_NO_ART = 223;
+    private static final float BAR_RIGHT_NO_ART = 487;
+    private static final float TIME_LEFT_NO_ART = 157;
+    private static final float TIME_RIGHT_NO_ART = 553;
+    // Space between a time label and the progress bar when artwork is shown.
+    private static final float TIME_GAP = 8;
+    // A short title grows to fill the card. One too long for a single line at a larger size stays at TITLE_MIN.
+    private static final float TITLE_MIN = 26;
+    private static final float TITLE_MAX = 44;
+    // Album and artist are stacked upwards from the progress bar. The title is centered in the space left above them.
+    private static final float LAST_BASELINE = 128;
+    private static final float LINE_STEP = 21;
+    private static final float PROGRESS_TOP = 141;
+    // The font's capital height and descender depth, as fractions of the text size.
+    private static final float CAP_HEIGHT = 0.70f;
+    private static final float DESCENT = 0.20f;
+    private static final float TITLE_PITCH = 1.12f;
+    // The least space between the title's descenders and the capitals of the line below.
+    private static final float TITLE_CLEARANCE = 5;
+    private final Paint background = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint artPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint artistPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint albumPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint timePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint progressTrackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint progressPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private String firstLine = "";
+    private String secondLine = "";
+    private String artist = "";
+    private String album = "";
+    private Bitmap artwork;
+    private BitmapShader artShader;
+    private int positionSeconds = -1;
+    private int durationSeconds = -1;
+    // Decided once in setData() so the layout cannot change between setData() and onDraw().
+    private boolean showArt;
+    private final SplitCard splitCard;
+    private boolean showSplit;
+
+    ClusterView(Context context) {
+        super(context);
+        // The typeface is set on every paint before anything is measured.
+        Typeface face = typeface(context);
+        background.setColor(0xff000000);
+        titlePaint.setColor(Color.WHITE);
+        titlePaint.setTextSize(TITLE_MIN);
+        titlePaint.setTypeface(face);
+        titlePaint.setTextAlign(Paint.Align.CENTER);
+        artistPaint.setColor(0xffe3e7eb);
+        artistPaint.setTextSize(18);
+        artistPaint.setTypeface(face);
+        artistPaint.setTextAlign(Paint.Align.CENTER);
+        albumPaint.setColor(0xffa8b2bd);
+        albumPaint.setTextSize(17);
+        albumPaint.setTypeface(face);
+        albumPaint.setTextAlign(Paint.Align.CENTER);
+        timePaint.setColor(0xffc5d1dc);
+        timePaint.setTextSize(15);
+        timePaint.setTypeface(face);
+        progressTrackPaint.setColor(0xff455361);
+        progressPaint.setColor(0xffe8eef4);
+        splitCard = new SplitCard(face);
+    }
+
+    /**
+     * The app's typeface: the personal font if the build has one, else Inter Bold, else the system bold
+     * sans-serif.
+     */
+    static Typeface typeface(Context context) {
+        if (appTypeface == null) appTypeface = load(context, PERSONAL_FONT_ASSET);
+        if (appTypeface == null) appTypeface = load(context, DEFAULT_FONT_ASSET);
+        if (appTypeface == null) appTypeface = Typeface.create("sans-serif", Typeface.BOLD);
+        return appTypeface;
+    }
+
+    private static Typeface load(Context context, String asset) {
+        try {
+            return Typeface.createFromAsset(context.getAssets(), asset);
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    /** A null navigation card shows the single music card. */
+    void setData(SongReader.Song song, NavCard nav) {
+        Bitmap nextArtwork = song == null || song.artwork == null || song.artwork.isRecycled()
+                ? null : song.artwork;
+        if (nextArtwork != artwork) {
+            artwork = nextArtwork;
+            artShader = artwork == null ? null : createArtShader(artwork);
+        }
+        positionSeconds = song == null ? -1 : song.positionSeconds;
+        durationSeconds = song == null ? -1 : song.durationSeconds;
+        showArt = artwork != null;
+        float textWidth = showArt ? TEXT_WIDTH_WITH_ART : TEXT_WIDTH;
+        String title = song == null ? NO_SONG : clean(song.title);
+        if (title.isEmpty()) title = NO_SONG;
+        titlePaint.setTextSize(titleSize(title, textWidth));
+        int fit = titlePaint.breakText(title, true, textWidth, null);
+        if (fit >= title.length() || fit == 0) {
+            firstLine = truncate(title, titlePaint, textWidth);
+            secondLine = "";
+        } else {
+            int wordEnd = title.lastIndexOf(' ', fit);
+            if (wordEnd > 0) {
+                firstLine = title.substring(0, wordEnd).trim();
+                secondLine = truncate(title.substring(wordEnd).trim(), titlePaint, textWidth);
+            } else {
+                firstLine = truncate(title, titlePaint, textWidth);
+                secondLine = "";
+            }
+        }
+        artist = truncate(song == null ? "" : clean(song.artist), artistPaint, textWidth);
+        album = truncate(song == null ? "" : clean(song.album), albumPaint, textWidth);
+        showSplit = nav != null;
+        if (showSplit) splitCard.setData(song, nav);
+        invalidate();
+    }
+
+    /** The largest size at which the title fits on one line, or TITLE_MIN, where it may take two. */
+    private float titleSize(String title, float width) {
+        if (NO_SONG.equals(title)) return TITLE_MIN;
+        for (float size = TITLE_MAX; size > TITLE_MIN; size--) {
+            titlePaint.setTextSize(size);
+            if (titlePaint.measureText(title) <= width) return size;
+        }
+        return TITLE_MIN;
+    }
+
+    /** Center-crops the artwork to a square and maps it onto the rounded artwork area. */
+    private BitmapShader createArtShader(Bitmap bitmap) {
+        int side = Math.min(bitmap.getWidth(), bitmap.getHeight());
+        float left = (bitmap.getWidth() - side) / 2f;
+        float top = (bitmap.getHeight() - side) / 2f;
+        BitmapShader shader = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        Matrix matrix = new Matrix();
+        matrix.setRectToRect(new RectF(left, top, left + side, top + side),
+                new RectF(ART_LEFT, ART_TOP, ART_LEFT + ART_SIZE, ART_TOP + ART_SIZE),
+                Matrix.ScaleToFit.FILL);
+        shader.setLocalMatrix(matrix);
+        return shader;
+    }
+
+    private String clean(String value) {
+        return value == null ? "" : value.replace('\n', ' ').replace('\r', ' ').trim();
+    }
+
+    private String truncate(String value, TextPaint paint, float width) {
+        return TextUtils.ellipsize(value, paint, width, TextUtils.TruncateAt.END).toString();
+    }
+
+    private String formatTime(int seconds) {
+        if (seconds < 0) return "--:--";
+        int hours = seconds / 3600;
+        int minutes = (seconds / 60) % 60;
+        int remainder = seconds % 60;
+        if (hours > 0) {
+            return String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, remainder);
+        }
+        return String.format(java.util.Locale.US, "%d:%02d", minutes, remainder);
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        canvas.save();
+        canvas.scale(getWidth() / 800f, getHeight() / 480f);
+        canvas.drawRect(PAGE_COVER, background);
+        canvas.translate(0, CARD_DROP);
+        if (showSplit) {
+            splitCard.draw(canvas);
+            canvas.restore();
+            return;
+        }
+        canvas.drawRoundRect(new RectF(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM), 22, 22, background);
+        boolean hasArt = showArt;
+        // The recycled check only prevents drawing a dead bitmap. The layout still follows showArt.
+        if (hasArt && artwork != null && !artwork.isRecycled() && artShader != null) {
+            // Filling a rounded rect with the bitmap shader gives anti-aliased corners on API 17.
+            artPaint.setShader(artShader);
+            canvas.drawRoundRect(new RectF(ART_LEFT, ART_TOP, ART_RIGHT, ART_TOP + ART_SIZE),
+                    ART_RADIUS, ART_RADIUS, artPaint);
+            artPaint.setShader(null);
+        }
+        float textCenter = hasArt ? TEXT_CENTER_WITH_ART : CENTER_X;
+        // A missing artist or album lets the lines above move down, so there is no hole above the progress bar.
+        float baseline = LAST_BASELINE;
+        // The top of whatever ends up directly under the title.
+        float below = PROGRESS_TOP;
+        if (!album.isEmpty()) {
+            canvas.drawText(album, textCenter, baseline, albumPaint);
+            below = baseline - albumPaint.getTextSize() * CAP_HEIGHT;
+            baseline -= LINE_STEP;
+        }
+        if (!artist.isEmpty()) {
+            canvas.drawText(artist, textCenter, baseline, artistPaint);
+            below = baseline - artistPaint.getTextSize() * CAP_HEIGHT;
+        }
+        // Center the title between the card's top and that line, without letting it crowd the line.
+        float size = titlePaint.getTextSize();
+        float pitch = secondLine.isEmpty() ? 0 : size * TITLE_PITCH;
+        float titleBaseline = Math.min((PANEL_TOP + below + size * CAP_HEIGHT + pitch) / 2,
+                below - size * DESCENT - TITLE_CLEARANCE);
+        canvas.drawText(firstLine, textCenter, titleBaseline - pitch, titlePaint);
+        if (!secondLine.isEmpty()) canvas.drawText(secondLine, textCenter, titleBaseline, titlePaint);
+        // Progress sits directly under the album name. With artwork, the times sit at the ends of the
+        // text column and the bar fills the space between them on the same line.
+        String positionText = formatTime(positionSeconds);
+        String durationText = formatTime(durationSeconds);
+        float barLeft = BAR_LEFT_NO_ART;
+        float barRight = BAR_RIGHT_NO_ART;
+        float timeLeft = TIME_LEFT_NO_ART;
+        float timeRight = TIME_RIGHT_NO_ART;
+        if (hasArt) {
+            timeLeft = COLUMN_LEFT_WITH_ART;
+            timeRight = COLUMN_RIGHT_WITH_ART;
+            barLeft = timeLeft + timePaint.measureText(positionText) + TIME_GAP;
+            barRight = timeRight - timePaint.measureText(durationText) - TIME_GAP;
+        }
+        timePaint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(positionText, timeLeft, 151, timePaint);
+        timePaint.setTextAlign(Paint.Align.RIGHT);
+        canvas.drawText(durationText, timeRight, 151, timePaint);
+        canvas.drawRoundRect(new RectF(barLeft, 141, barRight, 146), 2.5f, 2.5f,
+                progressTrackPaint);
+        if (durationSeconds > 0 && positionSeconds >= 0) {
+            float progress = Math.min(1f, (float) positionSeconds / durationSeconds);
+            canvas.drawRoundRect(new RectF(barLeft, 141,
+                    barLeft + (barRight - barLeft) * progress, 146), 2.5f, 2.5f, progressPaint);
+        }
+        canvas.restore();
+    }
+}

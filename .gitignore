@@ -1,0 +1,17 @@
+# Build output, including the signing key
+build/
+
+# Kept on this computer only
+local/
+nav-screenshots-iphone/
+README-DEV.md
+.claude/
+
+# Safety nets, in case one of these ends up somewhere else
+*.apk
+*.jks
+*.keystore
+SF-Pro*
+*.HEIC
+IMG_*
+*_iOS.*

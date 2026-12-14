@@ -1,0 +1,268 @@
+package com.crv.dash;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.graphics.Bitmap;
+import android.os.IBinder;
+import android.os.SystemClock;
+import android.util.Log;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+
+/** Reads the selected factory media source. Start and stop on the main thread. */
+final class SongReader {
+    private static final String TAG = "CrvDash";
+    private static final String SERVICE_PACKAGE =
+            "com.mitsubishielectric.ada.appservice.avapservice";
+    private static final String SERVICE_INTERFACE = SERVICE_PACKAGE + ".IAvApService";
+
+    // AvConst.AudioSourceType on the 4.2.2 Honda head unit.
+    private static final int USB_AUDIO = 2;
+    private static final int CD_AUDIO = 15;
+    private static final int DATA_DISC = 16;
+    private static final int BLUETOOTH_AUDIO = 19;
+    private static final int PANDORA = 27;
+    private static final int IPOD = 40;
+    private static final int CARPLAY = 44;
+    private static final int ANDROID_AUTO = 45;
+    private static final int PANDORA_USB = 224;
+    private static final int PANDORA_BLUETOOTH = 225;
+    private static final int IPOD_USB = 227;
+    private static final int IPOD_BLUETOOTH = 228;
+
+    // AvConst.Status values returned by getPlayStatus.
+    private static final int PLAY_STARTED = 0;
+    private static final int PLAY_RESUMED = 2;
+
+    private final Context context;
+    private boolean bound;
+    private volatile AudioService audio;
+
+    private final ServiceConnection connection = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            if (!bound) return;
+            try {
+                audio = new AudioService(binder);
+                Log.i(TAG, "Connected to factory audio service");
+            } catch (ClassNotFoundException | NoSuchMethodException | IllegalAccessException |
+                    InvocationTargetException | RuntimeException | LinkageError error) {
+                Log.w(TAG, "Factory audio library unavailable", error);
+            }
+        }
+
+        @Override public void onServiceDisconnected(ComponentName name) {
+            audio = null;
+        }
+    };
+
+    SongReader(Context context) {
+        this.context = context.getApplicationContext();
+    }
+
+    void start() {
+        if (bound) return;
+        Intent intent = new Intent(SERVICE_INTERFACE);
+        intent.setClassName(SERVICE_PACKAGE, SERVICE_PACKAGE + ".AvApService");
+        try {
+            bound = context.bindService(intent, connection, Context.BIND_AUTO_CREATE);
+            if (!bound) Log.w(TAG, "Factory audio service unavailable");
+        } catch (SecurityException error) {
+            Log.w(TAG, "Factory audio service refused the connection", error);
+        }
+    }
+
+    void stop() {
+        audio = null;
+        if (bound) {
+            bound = false;
+            context.unbindService(connection);
+        }
+    }
+
+    /** Poll from one background thread. Returns null when playback metadata is unavailable. */
+    Song read() {
+        AudioService service = audio;
+        if (service == null) return null;
+        try {
+            Song song = service.readSong();
+            return audio == service ? song : null;
+        } catch (NoSuchMethodException | IllegalAccessException | InvocationTargetException |
+                RuntimeException | LinkageError error) {
+            if (!service.readFailureLogged) {
+                service.readFailureLogged = true;
+                Log.w(TAG, "Could not read factory audio metadata", error);
+            }
+            return null;
+        }
+    }
+
+    static final class Song {
+        final String title;
+        final String artist;
+        final String album;
+        final Bitmap artwork;
+        final int positionSeconds;
+        final int durationSeconds;
+
+        Song(String title, String artist, String album, Bitmap artwork,
+                int positionSeconds, int durationSeconds) {
+            this.title = title;
+            this.artist = artist;
+            this.album = album;
+            this.artwork = artwork;
+            this.positionSeconds = positionSeconds;
+            this.durationSeconds = durationSeconds;
+        }
+    }
+
+    private static int titleSource(int activeSource) {
+        switch (activeSource) {
+            case IPOD_USB:
+            case IPOD_BLUETOOTH:
+                return IPOD;
+            case PANDORA_USB:
+            case PANDORA_BLUETOOTH:
+                return PANDORA;
+            case USB_AUDIO:
+            case CD_AUDIO:
+            case DATA_DISC:
+            case BLUETOOTH_AUDIO:
+            case PANDORA:
+            case IPOD:
+            case CARPLAY:
+            case ANDROID_AUTO:
+                return activeSource;
+            default:
+                return -1;
+        }
+    }
+
+    private static final class AudioService {
+        private final Object remote;
+        private final Method currentSource;
+        private final Method playStatus;
+        private final Method displayData;
+        private final Method dataPayload;
+        private final Method artwork;
+        private boolean readFailureLogged;
+        private String artTrack;
+        private int artSource = -1;
+        private long nextArtworkAttempt;
+        private Bitmap currentArtwork;
+
+        AudioService(IBinder binder) throws ClassNotFoundException, NoSuchMethodException,
+                IllegalAccessException, InvocationTargetException {
+            Class<?> serviceType = Class.forName(SERVICE_INTERFACE);
+            Class<?> stubType = Class.forName(SERVICE_INTERFACE + "$Stub");
+            remote = stubType.getMethod("asInterface", IBinder.class).invoke(null, binder);
+            currentSource = serviceType.getMethod("getCurrentSource");
+            playStatus = serviceType.getMethod("getPlayStatus", int.class);
+            displayData = serviceType.getMethod("getDisplayData", int.class);
+            dataPayload = displayData.getReturnType().getMethod("getData");
+            Method artMethod;
+            try {
+                artMethod = serviceType.getMethod("getArtWork", int.class, java.util.Map.class);
+            } catch (NoSuchMethodException error) {
+                artMethod = null;
+            }
+            artwork = artMethod;
+        }
+
+        Song readSong() throws NoSuchMethodException, IllegalAccessException,
+                InvocationTargetException {
+            int activeSource = (Integer) currentSource.invoke(remote);
+            int source = titleSource(activeSource);
+            if (source < 0) return null;
+            int status = (Integer) playStatus.invoke(remote, source);
+            if (status != PLAY_STARTED && status != PLAY_RESUMED) return null;
+            Object display = displayData.invoke(remote, source);
+            if (display == null) return null;
+            Object payload = dataPayload.invoke(display);
+            if (payload == null) return null;
+
+            // Bluetooth/USB use DataInfo, and projection supplies CarPlayInfo
+            // or AndroidAutoInfo. Each exposes the same title getter.
+            String title = field(payload, "getTrackName");
+            String artist = field(payload, "getArtistName");
+            String album = field(payload, "getAlbumName");
+            if (title == null || (Integer) currentSource.invoke(remote) != activeSource) {
+                return null;
+            }
+            int positionSeconds = -1;
+            int durationSeconds = -1;
+            if (source == CARPLAY || source == ANDROID_AUTO || source == IPOD) {
+                String durationMethod = source == ANDROID_AUTO
+                        ? "getTotalPlayTime" : "getTotalPlaytime";
+                int duration = numberField(payload, durationMethod);
+                int position = numberField(payload, "getCurrentPlayTime");
+                // The factory iPod and CarPlay metadata uses milliseconds.
+                // Android Auto's metadata uses seconds.
+                int unitsPerSecond = source == ANDROID_AUTO ? 1 : 1000;
+                if (duration > 0 && position >= 0 && position <= duration) {
+                    durationSeconds = duration / unitsPerSecond;
+                    positionSeconds = position / unitsPerSecond;
+                }
+                if (durationSeconds <= 0 || durationSeconds > 86400 || positionSeconds < 0) {
+                    positionSeconds = -1;
+                    durationSeconds = -1;
+                }
+            }
+            String key = title + "\n" + artist + "\n" + album;
+            long now = SystemClock.elapsedRealtime();
+            if (source != artSource || !key.equals(artTrack)) {
+                artSource = source;
+                artTrack = key;
+                currentArtwork = null;
+                // The artwork can arrive after the track change.
+                nextArtworkAttempt = now + 2000;
+            }
+            if (artwork != null && currentArtwork == null && now >= nextArtworkAttempt) {
+                nextArtworkAttempt = now + 10000;
+                try {
+                    Object image = artwork.invoke(remote, source, null);
+                    if (image instanceof Bitmap) {
+                        Bitmap original = (Bitmap) image;
+                        int max = Math.max(original.getWidth(), original.getHeight());
+                        if (max > 256) {
+                            float scale = 256f / max;
+                            currentArtwork = Bitmap.createScaledBitmap(original,
+                                    Math.max(1, Math.round(original.getWidth() * scale)),
+                                    Math.max(1, Math.round(original.getHeight() * scale)), true);
+                        } else {
+                            currentArtwork = original;
+                        }
+                    }
+                } catch (IllegalAccessException | InvocationTargetException | RuntimeException error) {
+                    Log.w(TAG, "Factory artwork unavailable");
+                }
+            }
+            if ((Integer) currentSource.invoke(remote) != activeSource) return null;
+            return new Song(title, artist, album, currentArtwork, positionSeconds, durationSeconds);
+        }
+
+        private int numberField(Object payload, String method) {
+            try {
+                Object value = payload.getClass().getMethod(method).invoke(payload);
+                return value instanceof Number ? ((Number) value).intValue() : -1;
+            } catch (NoSuchMethodException | IllegalAccessException | InvocationTargetException
+                    | RuntimeException error) {
+                return -1;
+            }
+        }
+
+        private String field(Object payload, String method)
+                throws IllegalAccessException, InvocationTargetException {
+            try {
+                Object value = payload.getClass().getMethod(method).invoke(payload);
+                if (!(value instanceof String)) return null;
+                String text = ((String) value).replace('\r', ' ').replace('\n', ' ').trim();
+                return text.isEmpty() ? null : text;
+            } catch (NoSuchMethodException unavailable) {
+                return null;
+            }
+        }
+    }
+}
