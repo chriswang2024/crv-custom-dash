@@ -1,0 +1,558 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>CR-V cluster render</title>
+<!--
+  A scripted replica of the cluster with the app's card on it, for the README animation. Made-up data only.
+  The card is a port of ClusterView, SplitCard, SkipMotion and VolumeRow, using the same coordinates and timings.
+  The gauges around it are drawn to resemble the real cluster and are only an illustration.
+
+  Open it in a browser to watch (it loops). render.mjs captures it frame by frame: renderAt(seconds).
+-->
+<style>
+  @font-face { font-family: Inter; font-weight: 700; src: url(../../src/main/assets/fonts/Inter-Bold.ttf); }
+  html, body { margin: 0; background: #000; height: 100%; }
+  body { display: grid; place-items: center; }
+  canvas { max-width: 100vw; max-height: 100vh; }
+</style>
+<canvas id="c" width="1000" height="600"></canvas>
+<script>
+const LOOP = 24;                    // seconds
+const SCALE = 1.25;                 // canvas pixels per unit
+const VIEW = { x: -45, y: -195 };   // the top left of the picture, in the app's coordinates
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const FONT = 'Inter, sans-serif';
+
+// ---------- script ----------
+const SONGS = [
+  { title: 'Midnight Boulevard', artist: 'The Paper Satellites', album: 'After the Rain', duration: 222, art: 'dusk' },
+  { title: 'Neon Tide', artist: 'Coastal Static', album: 'Low Season', duration: 198, art: 'neon' },
+  { title: 'Golden Hour Drive', artist: 'Juniper Lane', album: 'Weekend Roads', duration: 247, art: 'dawn' },
+];
+// What song plays from each moment. `start` is where in the song it is at that moment.
+const PLAY = [
+  { t: 0, song: 0, start: 48 },
+  { t: 9.3, song: 1, start: 0 },
+  { t: 17.3, song: 2, start: 0 },
+  { t: 21.3, song: 1, start: 0 },
+];
+// Button presses on the wheel. `answer` is when the new song is reported, about 0.8 s later.
+const PRESSES = [
+  { press: 8.5, answer: 9.3, dir: 1, from: 0 },
+  { press: 16.5, answer: 17.3, dir: 1, from: 1 },
+  { press: 20.5, answer: 21.3, dir: -1, from: 2 },
+];
+const VOLUME = [{ t: 13.0, level: 12 }, { t: 13.4, level: 16 }, { t: 13.8, level: 20 }];
+const NAV = [
+  { t: 0, card: null },
+  { t: 4.0, card: { icon: 'right', head: '0.4 mi', lines: ['Oak St'] } },
+  { t: 5.6, card: { icon: 'right', head: '0.3 mi', lines: ['Oak St'] } },
+  { t: 7.0, card: { icon: 'right', head: '0.2 mi', lines: ['Oak St'] } },
+  { t: 11.0, card: { icon: 'straight', head: '2.4 mi', lines: ['Route 9 North'] } },
+  { t: 14.5, card: { icon: 'straight', head: '1.9 mi', lines: ['Route 9 North'] } },
+  { t: 18.5, card: { icon: 'roundabout', head: '300 ft', lines: ['Cedar Valley', 'Memorial Pkwy'] } },
+  { t: 22.0, card: null },
+];
+const SPEED = [[0, 0], [1.9, 0], [4.6, 34], [10.5, 36], [12.5, 58], [20, 61], [22.6, 40], [23.4, 0]];
+const ACC = { on: 12.2, off: 21.8 };
+
+// ---------- helpers ----------
+const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+const easeOut = v => 1 - Math.pow(1 - v, 3);
+const smooth = v => v * v * (3 - 2 * v);
+function sample(table, t) {
+  for (let i = 1; i < table.length; i++) {
+    if (t <= table[i][0]) {
+      const [t0, v0] = table[i - 1], [t1, v1] = table[i];
+      return v0 + (v1 - v0) * smooth(clamp((t - t0) / (t1 - t0)));
+    }
+  }
+  return table[table.length - 1][1];
+}
+function latest(list, t, key = 't') {
+  let found = null;
+  for (const item of list) if (item[key] <= t) found = item;
+  return found;
+}
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+function font(size) { ctx.font = `700 ${size}px ${FONT}`; }
+function width(text, size) { font(size); return ctx.measureText(text).width; }
+function time(seconds) {
+  seconds = Math.max(0, Math.floor(seconds));
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+function ellipsize(text, size, max) {
+  if (width(text, size) <= max) return text;
+  while (text.length > 1 && width(text + '…', size) > max) text = text.slice(0, -1);
+  return text.trim() + '…';
+}
+// Largest prefix of `text` that fits (like breakText).
+function fits(text, size, max) {
+  let n = text.length;
+  while (n > 0 && width(text.slice(0, n), size) > max) n--;
+  return n;
+}
+
+// ---------- artwork ----------
+const arts = {};
+function makeArt(kind) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const sky = g.createLinearGradient(0, 0, 256, 256);
+  const colors = {
+    dusk: ['#264569', '#e08e68', '#f8c99b', '#1e2d48', '#43536b'],
+    neon: ['#1b1244', '#e0408f', '#ffd0ea', '#0c0a22', '#3fe0d0'],
+    dawn: ['#355c4a', '#f0b45a', '#fff0c2', '#17302a', '#8fcf9d'],
+  }[kind];
+  sky.addColorStop(0, colors[0]);
+  sky.addColorStop(1, colors[1]);
+  g.fillStyle = sky;
+  g.fillRect(0, 0, 256, 256);
+  g.fillStyle = colors[2];
+  g.beginPath(); g.arc(kind === 'neon' ? 88 : 177, kind === 'dawn' ? 120 : 84, kind === 'dawn' ? 52 : 40, 0, 7); g.fill();
+  g.fillStyle = colors[3];
+  if (kind === 'neon') {
+    for (let i = 0; i < 7; i++) g.fillRect(i * 38 - 4, 150 - ((i * 53) % 70), 30, 120);
+    g.fillStyle = colors[4];
+    for (let i = 0; i < 7; i++) g.fillRect(i * 38 + 6, 168 - ((i * 53) % 70), 6, 6);
+  } else if (kind === 'dawn') {
+    g.beginPath(); g.moveTo(0, 256); g.lineTo(0, 170); g.lineTo(70, 120); g.lineTo(130, 175); g.lineTo(190, 110); g.lineTo(256, 180); g.lineTo(256, 256); g.fill();
+  } else {
+    g.fillRect(0, 169, 256, 87);
+    g.fillStyle = colors[4]; g.fillRect(0, 185, 256, 10);
+    g.fillStyle = '#a4aead'; g.fillRect(0, 213, 256, 3);
+  }
+  return c;
+}
+function art(kind) { return arts[kind] || (arts[kind] = makeArt(kind)); }
+function drawArt(kind, x, y, size, radius) {
+  ctx.save();
+  roundRect(x, y, size, size, radius);
+  ctx.clip();
+  ctx.drawImage(art(kind), x, y, size, size);
+  ctx.restore();
+}
+
+// ---------- direction arrows (ManeuverIcon) ----------
+function drawManeuver(kind, left, top, size) {
+  ctx.save();
+  ctx.translate(left, top);
+  ctx.scale(size / 100, size / 100);
+  ctx.lineWidth = 13; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const white = '#fff', dim = '#55616d';
+  const head = (tx, ty, ax, ay, bx, by) => {
+    ctx.fillStyle = white; ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(ax, ay); ctx.lineTo(bx, by); ctx.closePath(); ctx.fill();
+  };
+  ctx.strokeStyle = white;
+  if (kind === 'right') {
+    ctx.beginPath(); ctx.moveTo(28, 92); ctx.lineTo(28, 52); ctx.quadraticCurveTo(28, 36, 44, 36); ctx.lineTo(66, 36); ctx.stroke();
+    head(94, 36, 64, 13, 64, 59);
+  } else if (kind === 'straight') {
+    ctx.beginPath(); ctx.moveTo(50, 92); ctx.lineTo(50, 28); ctx.stroke();
+    head(50, 4, 28, 32, 72, 32);
+  } else if (kind === 'roundabout') {
+    ctx.strokeStyle = dim; ctx.beginPath(); ctx.arc(46, 46, 20, 0, 7); ctx.stroke();
+    ctx.strokeStyle = white; ctx.beginPath(); ctx.moveTo(46, 92); ctx.lineTo(46, 66);
+    ctx.arc(46, 46, 20, Math.PI / 2, -Math.PI / 4, true); ctx.lineTo(70, 22); ctx.stroke();
+    head(90, 2, 57, 8, 84, 35);
+  }
+  ctx.restore();
+}
+
+// ---------- the card ----------
+const PANEL = { left: 140, top: 30, right: 570, bottom: 162 };
+const CARD_DROP = 16;
+const COLOR = { track: '#455361', fill: '#e8eef4', time: '#c5d1dc', blue: '#81d4ff', blueTrack: '#253e51' };
+
+function songAt(t) {
+  const p = latest(PLAY, t);
+  const song = SONGS[p.song];
+  return { index: p.song, song, position: p.start + (t - p.t), since: p.t };
+}
+
+function layoutSingle(song, hasArt) {
+  const textWidth = hasArt ? 570 - 14 - (270 + 16) : 382;
+  let size = 26;
+  for (let s = 44; s > 26; s--) if (width(song.title, s) <= textWidth) { size = s; break; }
+  let first = song.title, second = '';
+  if (width(first, size) > textWidth) {
+    const fit = fits(song.title, size, textWidth);
+    const cut = song.title.lastIndexOf(' ', fit);
+    if (cut > 0) { first = song.title.slice(0, cut).trim(); second = ellipsize(song.title.slice(cut).trim(), size, textWidth); }
+    else first = ellipsize(song.title, size, textWidth);
+  }
+  return { size, first, second, textWidth, artist: ellipsize(song.artist, 18, textWidth), album: ellipsize(song.album, 17, textWidth) };
+}
+
+// ClusterView.drawSong, within the song area. `alpha` and `dx` are for the change between songs.
+function drawSingleSong(song, dx, alpha) {
+  const hasArt = true;
+  const L = layoutSingle(song, hasArt);
+  const area = { x: PANEL.left, y: PANEL.top, w: PANEL.right - PANEL.left, h: PANEL.bottom - PANEL.top };
+  ctx.save();
+  ctx.beginPath(); ctx.rect(area.x + dx, area.y, area.w, area.h); ctx.clip();
+  ctx.translate(dx, 0);
+  ctx.globalAlpha *= alpha;
+  drawArt(song.art, 140, 30, 130, 130 * 0.045);
+  const center = (270 + 16 + 570 - 14) / 2;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  let baseline = 128, below = 141;
+  ctx.fillStyle = '#a8b2bd'; font(17); ctx.fillText(L.album, center, baseline); below = baseline - 17 * 0.7; baseline -= 21;
+  ctx.fillStyle = '#e3e7eb'; font(18); ctx.fillText(L.artist, center, baseline); below = baseline - 18 * 0.7;
+  const pitch = L.second ? L.size * 1.12 : 0;
+  const titleBase = Math.min((30 + below + L.size * 0.7 + pitch) / 2, below - L.size * 0.2 - 5);
+  ctx.fillStyle = '#fff'; font(L.size);
+  ctx.fillText(L.first, center, titleBase - pitch);
+  if (L.second) ctx.fillText(L.second, center, titleBase);
+  ctx.restore();
+}
+
+function drawSplitSong(song, dx, alpha) {
+  const left = 368, right = 600;
+  const textLeft = left + 68 + 10, wide = right - textLeft;
+  // Largest size at which the whole name fits in two lines inside 70 units of height.
+  let size = 19, lines = null;
+  const wrapWhole = s => {
+    const fit = fits(song.title, s, wide);
+    if (fit >= song.title.length) return [song.title, ''];
+    const cut = song.title.lastIndexOf(' ', fit);
+    if (cut <= 0) return null;
+    const rest = song.title.slice(cut).trim();
+    return width(rest, s) > wide ? null : [song.title.slice(0, cut).trim(), rest];
+  };
+  const height = (s, l) => s * 0.9 + (l[1] ? s * 1.12 : 0) + 16;
+  for (let s = 34; s > 19; s--) {
+    const l = wrapWhole(s);
+    if (l && height(s, l) <= 70) { size = s; lines = l; break; }
+  }
+  if (!lines) {
+    const fit = fits(song.title, 19, wide);
+    const cut = song.title.lastIndexOf(' ', fit);
+    lines = fit >= song.title.length ? [song.title, ''] : cut > 0
+      ? [song.title.slice(0, cut).trim(), ellipsize(song.title.slice(cut).trim(), 19, wide)] : [ellipsize(song.title, 19, wide), ''];
+  }
+  const artist = ellipsize(song.artist, 15, wide);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(368 + dx, 56, 234, 82); ctx.clip();
+  ctx.translate(dx, 0);
+  ctx.globalAlpha *= alpha;
+  drawArt(song.art, left, 62, 68, 68 * 0.11);
+  ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; font(size);
+  let baseline = 96 - height(size, lines) / 2 + size * 0.7;
+  ctx.fillText(lines[0], textLeft, baseline);
+  if (lines[1]) { baseline += size * 1.12; ctx.fillText(lines[1], textLeft, baseline); }
+  ctx.fillStyle = '#c0c8d0'; font(15);
+  ctx.fillText(artist, textLeft, baseline + size * 0.2 + 16);
+  ctx.restore();
+}
+
+// SkipMotion's state for a press, at time t.
+function skipState(t) {
+  let found = null;
+  for (const p of PRESSES) if (t >= p.press && t < p.answer + 0.22 + 0.001) found = p;
+  return found;
+}
+function slideState(t) {
+  for (const p of PRESSES) {
+    if (t >= p.answer && t < p.answer + 0.44) return { p, progress: (t - p.answer) / 0.44 };
+  }
+  return null;
+}
+
+// The symbol in the progress row (two triangles and a bar, pointing right).
+function drawSkipSymbol() {
+  ctx.beginPath();
+  for (const left of [-10, -1]) { ctx.moveTo(left, -7); ctx.lineTo(left + 9, 0); ctx.lineTo(left, 7); ctx.closePath(); }
+  ctx.rect(8, -7, 2.5, 14);
+  ctx.fill();
+}
+
+function drawProgress(g, t) {
+  const current = g.current;
+  const { song, position } = current;
+  const split = g.split;
+  const hasArt = true;
+  const dur = song.duration;
+  const L = split ? { left: 368, right: 600, bar: [142, 147], base: 150, vy: 144.5, inset: 34, size: 13 }
+    : { left: 286, right: 556, bar: [141, 146], base: 151, vy: 143.5, inset: 40, size: 15 };
+  const midY = (L.bar[0] + L.bar[1]) / 2;
+  // Volume row.
+  const vol = latest(VOLUME, t);
+  let normal = 1, volumeAlpha = 0, level = 0;
+  if (vol && t < vol.t + 100) {
+    const lastEvent = latest(VOLUME, t);
+    const hold = lastEvent.t + 3.0;
+    level = lastEvent.level;
+    volumeAlpha = t <= hold ? 1 : clamp(1 - (t - hold) / 0.18);
+    normal = 1 - volumeAlpha;
+  }
+  if (volumeAlpha > 0) {
+    ctx.save();
+    ctx.globalAlpha = volumeAlpha;
+    const start = L.left + L.inset, end = L.right - L.inset;
+    ctx.fillStyle = COLOR.blueTrack; roundRect(start, L.vy - 4, end - start, 8, 4); ctx.fill();
+    ctx.fillStyle = COLOR.blue; roundRect(start, L.vy - 4, (end - start) * level / 40, 8, 4); ctx.fill();
+    ctx.textAlign = 'center'; font(20); ctx.fillText(String(level), L.right - L.inset / 2, L.vy + 7);
+    ctx.translate(L.left + L.inset / 2, L.vy);
+    ctx.beginPath(); ctx.moveTo(-11, -4); ctx.lineTo(-6, -4); ctx.lineTo(0, -9); ctx.lineTo(0, 9); ctx.lineTo(-6, 4); ctx.lineTo(-11, 4); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = COLOR.blue; ctx.lineWidth = 1.9; ctx.lineCap = 'round';
+    for (let i = 1; i <= 1 + (level > 12 ? 1 : 0) + (level > 26 ? 1 : 0); i++) {
+      ctx.beginPath(); ctx.arc(0, 0, i * 4, -49 * Math.PI / 180, 49 * Math.PI / 180); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  if (normal <= 0) return;
+
+  const pos = time(position), end = time(dur);
+  let barLeft = L.left + width(pos, L.size) + (split ? 7 : 8);
+  let barRight = L.right - width(end, L.size) - (split ? 7 : 8);
+
+  // The answer to a wheel press covers the normal row until the new song arrives.
+  const press = skipState(t);
+  let rowAlpha = 0;
+  let next = true, sweepFrom = 0, pressedAt = 0;
+  if (press) {
+    next = press.dir > 0; pressedAt = press.press;
+    const appear = clamp((t - press.press + 0.016) / 0.1);
+    const leave = 1 - clamp((t - press.answer) / 0.22);
+    rowAlpha = Math.min(appear, leave);
+    const before = songAtSong(press.from, press.press);
+    sweepFrom = clamp(before.position / before.song.duration);
+  }
+  const normalAlpha = normal * (1 - rowAlpha);
+  ctx.save();
+  ctx.globalAlpha = normalAlpha;
+  font(L.size); ctx.fillStyle = COLOR.time;
+  ctx.textAlign = 'left'; ctx.fillText(pos, L.left, L.base);
+  ctx.textAlign = 'right'; ctx.fillText(end, L.right, L.base);
+  ctx.fillStyle = COLOR.track; roundRect(barLeft, L.bar[0], barRight - barLeft, 5, 2.5); ctx.fill();
+  ctx.fillStyle = COLOR.fill; roundRect(barLeft, L.bar[0], Math.max(0.1, (barRight - barLeft) * clamp(position / dur)), 5, 2.5); ctx.fill();
+  ctx.restore();
+
+  if (rowAlpha > 0) {
+    // The row draws the time that is not replaced by the symbol, a thicker track and the sweep.
+    const el = t - pressedAt;
+    const ra = rowAlpha * normal;
+    // The labels and bar here belong to the song that was playing when the button was pressed.
+    // Before the new song arrives the row follows the old one, afterwards the new one, as the app's does.
+    const from = t >= press.answer ? current : songAtSong(press.from, press.press);
+    const fpos = time(from.position), fend = time(from.song.duration);
+    const bl = L.left + width(fpos, L.size) + (split ? 7 : 8), br = L.right - width(fend, L.size) - (split ? 7 : 8);
+    ctx.save();
+    ctx.globalAlpha = ra;
+    font(L.size); ctx.fillStyle = COLOR.time;
+    if (next) { ctx.textAlign = 'left'; ctx.fillText(fpos, L.left, L.base); }
+    else { ctx.textAlign = 'right'; ctx.fillText(fend, L.right, L.base); }
+    ctx.fillStyle = COLOR.blueTrack; roundRect(bl, midY - 4, br - bl, 8, 4); ctx.fill();
+    ctx.fillStyle = COLOR.blue;
+    const len = br - bl;
+    if (next) {
+      const filled = sweepFrom + (1 - sweepFrom) * easeOut(clamp(el / 0.45));
+      roundRect(bl, midY - 4, len * filled, 8, 4); ctx.fill();
+    } else {
+      const rewind = clamp(el / 0.65);
+      const lft = br - len * easeOut(clamp(rewind / 0.7)), rgt = br - len * rewind * rewind;
+      if (rgt - lft >= 1) { roundRect(lft, midY - 4, rgt - lft, 8, 4); ctx.fill(); }
+    }
+    // The symbol swings in from behind and settles. It leaves before the label it covers is back.
+    ctx.globalAlpha = Math.max(0, 2 * rowAlpha - 1) * normal;
+    const settle = 1 - easeOut(clamp(el / 0.45));
+    ctx.translate(next ? L.right - 12 : L.left + 12, midY);
+    ctx.scale(next ? 1 : -1, 1);
+    ctx.translate(-9 * settle, 0);
+    ctx.scale(1 + 0.35 * settle, 1 + 0.35 * settle);
+    drawSkipSymbol();
+    ctx.restore();
+  }
+}
+function songAtSong(index, t) {
+  const p = latest(PLAY, t);
+  return { song: SONGS[index], position: p.start + (t - p.t) };
+}
+
+// Draws the song area, with the change between two songs when there is one.
+function drawSongArea(g, t) {
+  const slide = slideState(t);
+  const draw = g.split ? drawSplitSong : drawSingleSong;
+  const distance = g.split ? 22 : 40;
+  if (!slide || g.layoutChangedRecently) { draw(g.current.song, 0, 1); return; }
+  const p = slide.progress;
+  const leaving = Math.min(1, p / 0.4), arriving = Math.max(0, (p - 0.34) / 0.66);
+  const dir = slide.p.dir;
+  draw(SONGS[slide.p.from], -dir * distance * leaving * leaving, 1 - leaving);
+  draw(g.current.song, dir * distance * (1 - easeOut(arriving)), arriving);
+}
+
+// ---------- navigation card ----------
+function textBitmap(text, size) {
+  return { text, size, w: Math.ceil(width(text, size)) + 2, h: Math.round(size * 1.05) };
+}
+function drawBitmapText(b, left, top, scale) {
+  ctx.save();
+  ctx.translate(left, top); ctx.scale(scale, scale);
+  ctx.textAlign = 'left'; font(b.size); ctx.fillStyle = '#fff';
+  ctx.fillText(b.text, 1, b.size * 0.8);
+  ctx.restore();
+}
+function drawNav(card) {
+  const NAV_LEFT = 122, NAV_RIGHT = 344, BOTTOM = 180;
+  const head = card.head ? textBitmap(card.head, 40) : null;
+  const lines = card.lines.map(l => textBitmap(l, 31));
+  const iconSize = 58, iconTop = 46, streetTop = 122;
+  drawManeuver(card.icon, NAV_LEFT, iconTop, iconSize);
+  const distanceLeft = NAV_LEFT + iconSize + 12;
+  let scale = Math.min(1.0, (NAV_RIGHT - distanceLeft) / head.w, iconSize / head.h);
+  drawBitmapText(head, distanceLeft, iconTop + (iconSize - head.h * scale) / 2, scale);
+  const widest = Math.max(1, ...lines.map(l => l.w));
+  const total = lines.reduce((s, l) => s + l.h, 0);
+  const gaps = (lines.length - 1) * 5;
+  scale = Math.min(0.85, (NAV_RIGHT - NAV_LEFT) / widest, (BOTTOM - streetTop - gaps) / total);
+  let top = streetTop;
+  for (const l of lines) { drawBitmapText(l, NAV_LEFT, top, scale); top += l.h * scale + 5; }
+}
+
+function drawCard(t) {
+  const nav = latest(NAV, t).card;
+  const current = songAt(t);
+  const g = { split: !!nav, current, layoutChangedRecently: false };
+  // The app also paints black over the factory page's title and grid (x 100..700, y 0..240). Nothing is drawn
+  // there in this replica, so that cover is not needed.
+  ctx.save();
+  ctx.translate(0, CARD_DROP);
+  if (g.split) drawNav(nav);
+  drawSongArea(g, t);
+  drawProgress(g, t);
+  ctx.restore();
+}
+
+// ---------- the rest of the cluster ----------
+const tick = i => ({ x: 355 + (i - 8) * 44, y: -144 + 48 * Math.pow((i - 8) / 8, 2) });
+function tachPoint(rpm) {
+  // The shallow arc through the tick marks, at a fractional value (0 to 8).
+  const i = clamp(rpm, 0, 8) * 2;
+  return tick(i);
+}
+function drawTach(rpm) {
+  ctx.save();
+  // Bezel.
+  const bezel = ctx.createLinearGradient(-12, 0, 722, 0);
+  bezel.addColorStop(0, '#46515c'); bezel.addColorStop(0.22, '#c9d9e7'); bezel.addColorStop(0.78, '#c9d9e7'); bezel.addColorStop(1, '#46515c');
+  ctx.lineCap = 'butt';
+  ctx.strokeStyle = bezel; ctx.lineWidth = 27;
+  ctx.beginPath(); ctx.moveTo(-12, -96); ctx.quadraticCurveTo(355, -193, 722, -96); ctx.stroke();
+  ctx.strokeStyle = '#14181f'; ctx.lineWidth = 23; ctx.stroke();
+  // Light bar up to the current value, and the red zone from 7 to 8. Both follow the bezel's centre line.
+  const stroke = (from, to) => {
+    ctx.beginPath();
+    for (let s = 0; s <= 40; s++) { const p = bar(uFor(from + (to - from) * s / 40)); s ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); }
+    ctx.stroke();
+  };
+  ctx.strokeStyle = '#cfd7df'; ctx.lineWidth = 20;
+  if (rpm > 0.02) stroke(0, Math.min(rpm, 7));
+  ctx.strokeStyle = '#b42f21'; ctx.lineWidth = 21;
+  stroke(7, 8.1);
+  if (rpm > 7) { ctx.strokeStyle = '#cfd7df'; ctx.lineWidth = 20; stroke(7, Math.min(rpm, 8)); }
+  // Ticks and numbers.
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#fff'; ctx.textAlign = 'center';
+  for (let i = 0; i <= 16; i++) {
+    const { x, y } = tick(i);
+    ctx.lineWidth = i % 2 ? 2 : 4;
+    ctx.beginPath(); ctx.moveTo(x, y - 10); ctx.lineTo(x + (8 - i) * 0.75, y - 10 + (i % 2 ? 10 : 20)); ctx.stroke();
+    if (i % 2 === 0) { font(27); ctx.fillText(String(i / 2), x + (8 - i) * 3, y + 37); }
+  }
+  // Marker at the current value.
+  const m = bar(uFor(clamp(rpm, 0, 8)));
+  ctx.strokeStyle = '#ff3b2a'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+  const slope = barSlope(uFor(clamp(rpm, 0, 8)));
+  ctx.beginPath(); ctx.moveTo(m.x - slope.x * 14, m.y - slope.y * 14 - 0); ctx.lineTo(m.x + slope.x * 14, m.y + slope.y * 14); ctx.stroke();
+  ctx.fillStyle = '#aebdcb'; font(13); ctx.fillText('x1000 r/min', 355, -166);
+  ctx.restore();
+}
+// Where along the bezel's centre curve (0 to 1) a tach value (0 to 8) falls, to line up with the tick marks.
+function uFor(value) { return (15 + 88 * value) / 734; }
+// A point along the bezel's centre curve, 0 to 1 from left to right.
+function bar(u) {
+  const x = (1 - u) * (1 - u) * -12 + 2 * u * (1 - u) * 355 + u * u * 722;
+  const y = (1 - u) * (1 - u) * -96 + 2 * u * (1 - u) * -193 + u * u * -96;
+  return { x, y };
+}
+function barSlope(u) {
+  const dx = 2 * (1 - u) * (355 + 12) + 2 * u * (722 - 355);
+  const dy = 2 * (1 - u) * (-193 + 96) + 2 * u * (-96 + 193);
+  const n = Math.hypot(dx, dy);
+  // Perpendicular to the curve.
+  return { x: dy / n, y: -dx / n };
+}
+
+function drawCar(accOn) {
+  if (!accOn) return;
+  ctx.save();
+  ctx.translate(652, -34);
+  // The car ahead, seen from behind, and the lane lines under it.
+  ctx.fillStyle = '#d9e1e9';
+  ctx.beginPath(); ctx.moveTo(-17, -8); ctx.lineTo(-11, -25); ctx.lineTo(11, -25); ctx.lineTo(17, -8); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(-27, -10, 54, 22, 7); ctx.fill();
+  ctx.fillStyle = '#10151a';
+  ctx.beginPath(); ctx.moveTo(-13, -10); ctx.lineTo(-9, -22); ctx.lineTo(9, -22); ctx.lineTo(13, -10); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#ff5a48'; ctx.fillRect(-24, -2, 10, 4); ctx.fillRect(14, -2, 10, 4);
+  ctx.fillStyle = '#d9e1e9'; ctx.fillRect(-22, 11, 10, 5); ctx.fillRect(12, 11, 10, 5);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-40, 44); ctx.lineTo(-26, 22); ctx.moveTo(40, 44); ctx.lineTo(26, 22); ctx.stroke();
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-6, 44); ctx.lineTo(-4, 32); ctx.moveTo(6, 44); ctx.lineTo(4, 32); ctx.stroke();
+  ctx.restore();
+}
+
+function drawCluster(t) {
+  const speed = Math.round(sample(SPEED, t));
+  const sweep = t < 1.4 ? Math.sin(clamp(t / 1.4) * Math.PI) * 8 : 0;
+  const rpm = t < 1.4 ? sweep : (speed < 1 ? 0.75 : 1.0 + speed * 0.021 + Math.sin(t * 2.1) * 0.05);
+  drawTach(rpm);
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'right';
+  font(118); ctx.fillText(String(speed), 438, 13);
+  ctx.textAlign = 'left'; font(26); ctx.fillStyle = '#fff'; ctx.fillText('mph', 447, 11);
+  ctx.fillStyle = '#6b7480'; ctx.fillRect(512, 2, 60, 2);
+  // Gear.
+  ctx.textAlign = 'center'; ctx.fillStyle = t < 1.9 ? '#ff5641' : '#fff'; font(54);
+  ctx.fillText(t < 1.9 ? 'P' : 'D', 160, -3);
+  ctx.fillStyle = '#e7ecf1'; ctx.fillRect(-18, 18, 215, 2);
+  // Driver assist.
+  const accOn = t >= ACC.on && t < ACC.off;
+  ctx.globalAlpha = accOn ? 1 : 0.0;
+  ctx.fillStyle = '#b4f277'; font(18); ctx.textAlign = 'left';
+  ctx.fillText('ACC', 580, -40); ctx.fillText('LKAS', 693, -40);
+  ctx.globalAlpha = 1;
+  drawCar(accOn);
+  if (accOn) { ctx.fillStyle = '#fff'; font(22); ctx.textAlign = 'center'; ctx.fillText('60', 640, 36); font(13); ctx.fillText('mph', 672, 36); }
+  // Lower row.
+  ctx.fillStyle = '#d6e1eb'; font(25); ctx.textAlign = 'left';
+  ctx.fillText('51°F', 260, 248); ctx.fillText('012345 mi', 450, 248);
+  font(33); ctx.fillText('7:26', 651, 248);
+}
+
+function renderAt(seconds) {
+  const t = ((seconds % LOOP) + LOOP) % LOOP;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(SCALE, 0, 0, SCALE, -VIEW.x * SCALE, -VIEW.y * SCALE);
+  const fade = Math.min(clamp(t / 0.45), clamp((LOOP - t) / 0.7));
+  ctx.globalAlpha = fade;
+  drawCluster(t);
+  if (t >= 1.4 && t < 23.2) drawCard(t);
+  ctx.globalAlpha = 1;
+}
+
+window.renderAt = renderAt;
+window.LOOP = LOOP;
+window.ready = document.fonts.load(`700 20px Inter`).then(() => document.fonts.ready);
+if (!location.search.includes('capture')) {
+  window.ready.then(() => {
+    const start = performance.now();
+    (function frame() { renderAt((performance.now() - start) / 1000); requestAnimationFrame(frame); })();
+  });
+}
+</script>

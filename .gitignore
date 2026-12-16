@@ -18,3 +18,8 @@ SF-Pro*
 *.HEIC
 IMG_*
 *_iOS.*
+
+# Animation tooling (docs/render)
+docs/render/node_modules/
+docs/render/package*.json
+docs/render/frames/
