@@ -29,7 +29,6 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
-import java.io.IOException;
 
 public final class MainActivity extends Activity {
     private static final long PREVIEW_MS = 20_000;
@@ -52,7 +51,6 @@ public final class MainActivity extends Activity {
     private TextView wirelessStatus;
     private TextView feedbackStatus;
     private Switch wirelessSwitch;
-    private Button wifiTestButton;
     private Button updateButton;
     private TextView updateStatus;
     private final Runnable followSettings = new Runnable() {
@@ -61,7 +59,6 @@ public final class MainActivity extends Activity {
             main.postDelayed(this, POLL_MS);
         }
     };
-    private Button previewButton;
     private Button demoButton;
     private Presentation preview;
     private ClusterView panel;
@@ -125,20 +122,6 @@ public final class MainActivity extends Activity {
         albumText.setTextSize(16);
         screen.addView(albumText);
 
-        previewButton = new Button(this);
-        previewButton.setText("Start 20-second preview");
-        previewButton.setOnClickListener(view -> {
-            if (preview == null) {
-                showPreview(false);
-            } else {
-                closePreview("Preview stopped.");
-            }
-        });
-        LinearLayout previewButtons = new LinearLayout(this);
-        previewButtons.setOrientation(LinearLayout.HORIZONTAL);
-        previewButtons.addView(previewButton, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
         demoButton = new Button(this);
         demoButton.setText("Show demo");
         demoButton.setOnClickListener(view -> {
@@ -148,19 +131,6 @@ public final class MainActivity extends Activity {
                 closePreview("Demo ended.");
             }
         });
-        previewButtons.addView(demoButton, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        screen.addView(previewButtons);
-
-        Button skipFailedButton = new Button(this);
-        skipFailedButton.setText("Skip didn't work");
-        skipFailedButton.setOnClickListener(view -> {
-            ButtonRecorder.markFailure();
-            status.setText("Noted in the button log.");
-        });
-        wifiTestButton = new Button(this);
-        wifiTestButton.setText("Wi-Fi test");
-        wifiTestButton.setOnClickListener(view -> showWifiTest(scroll));
 
         updateButton = new Button(this);
         updateButton.setText("Update");
@@ -171,9 +141,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout testButtons = new LinearLayout(this);
         testButtons.setOrientation(LinearLayout.HORIZONTAL);
-        testButtons.addView(skipFailedButton, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        testButtons.addView(wifiTestButton, new LinearLayout.LayoutParams(
+        testButtons.addView(demoButton, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         testButtons.addView(updateButton, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -221,7 +189,6 @@ public final class MainActivity extends Activity {
         String state = StartupControl.wirelessState();
         boolean testing = WifiTest.isRunning(this);
         wirelessSwitch.setEnabled(wireless || (StartupControl.hasWireless() && !testing));
-        wifiTestButton.setEnabled(!wireless && !StartupControl.wirelessBusy());
         if (!StartupControl.hasWireless()) wirelessStatus.setText("Wireless components unavailable. Use USB.");
         else if (testing) wirelessStatus.setText("Waiting for the Wi-Fi test to finish.");
         else if ("stopping".equals(state)) wirelessStatus.setText("Restoring USB CarPlay…");
@@ -240,67 +207,6 @@ public final class MainActivity extends Activity {
             feedbackStatus.setText("Select Navigation on the cluster for music. Honda shows popups.");
         else if (StartupControl.feedbackActive()) feedbackStatus.setText("Custom controls active on the Navigation page.");
         else feedbackStatus.setText("While parked, select Navigation and leave the buttons idle for a few seconds.");
-    }
-
-    /** A screen of its own for the access point test, with its instructions and progress. */
-    private void showWifiTest(View mainScreen) {
-        LinearLayout test = new LinearLayout(this);
-        test.setOrientation(LinearLayout.VERTICAL);
-        test.setPadding(dp(24), dp(16), dp(24), dp(16));
-
-        TextView steps = new TextView(this);
-        steps.setTextSize(18);
-        steps.setText("The car leaves your hotspot and makes its own network for up to 3 minutes. "
-                + "After tapping Start, on your iPhone open Settings, Wi-Fi and join:\n\n"
-                + "Network:   " + WifiTest.SSID + "\n"
-                + "Password:   " + WifiTest.password(this) + "\n\n"
-                + "Wi-Fi then goes back to normal by itself.");
-        test.addView(steps);
-
-        TextView progress = new TextView(this);
-        progress.setTextSize(20);
-        progress.setPadding(0, dp(10), 0, dp(10));
-        progress.setText(WifiTest.status(this));
-        test.addView(progress);
-
-        Button start = new Button(this);
-        start.setText("Start");
-        start.setOnClickListener(view -> {
-            try {
-                WifiTest.start(this);
-                start.setEnabled(false);
-                progress.setText("Starting...");
-            } catch (IOException error) {
-                progress.setText("Could not start the test: " + error.getMessage());
-            }
-        });
-        Button back = new Button(this);
-        back.setText("Back");
-
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
-        buttons.addView(start, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        buttons.addView(back, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        test.addView(buttons);
-
-        Runnable follow = new Runnable() {
-            @Override public void run() {
-                String line = WifiTest.status(MainActivity.this);
-                if (!line.isEmpty()) progress.setText(line);
-                start.setEnabled(!WifiTest.isRunning(MainActivity.this));
-                main.postDelayed(this, POLL_MS);
-            }
-        };
-        back.setOnClickListener(view -> {
-            main.removeCallbacks(follow);
-            setContentView(mainScreen);
-        });
-        useFont(test, ClusterView.typeface(this));
-        setContentView(test);
-        // Left a moment before the first read, so a new test's "Starting..." is not replaced by an old result.
-        main.postDelayed(follow, POLL_MS * 2);
     }
 
     @Override
@@ -401,15 +307,8 @@ public final class MainActivity extends Activity {
 
         preview = candidate;
         panel = content;
-        previewButton.setEnabled(!demo);
-        demoButton.setEnabled(demo);
-        if (demo) {
-            demoButton.setText("Stop demo");
-            status.setText("Demo preview shows sample navigation and music, and closes after 20 seconds.");
-        } else {
-            previewButton.setText("Stop preview");
-            status.setText("Cluster preview will close after 20 seconds.");
-        }
+        demoButton.setText("Stop demo");
+        status.setText("Demo preview shows sample navigation and music, and closes after 20 seconds.");
         main.postDelayed(endPreview, PREVIEW_MS);
     }
 
@@ -420,9 +319,6 @@ public final class MainActivity extends Activity {
         panel = null;
         demoPreview = false;
         if (showing != null) showing.dismiss();
-        previewButton.setEnabled(true);
-        demoButton.setEnabled(true);
-        previewButton.setText("Start 20-second preview");
         demoButton.setText("Show demo");
         status.setText(message);
     }

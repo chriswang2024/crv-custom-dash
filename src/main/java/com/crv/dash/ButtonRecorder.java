@@ -60,11 +60,6 @@ final class ButtonRecorder {
         if (thread != null) thread.interrupt();
     }
 
-    /** Adds a marker saying that a button press just did nothing. */
-    static void markFailure() {
-        append("=== " + now() + " REPORTED: a wheel button did nothing");
-    }
-
     private void follow() {
         while (running) {
             append("=== " + now() + " recording started");
