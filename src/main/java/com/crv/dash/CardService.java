@@ -26,7 +26,17 @@ public final class CardService extends Service {
     private static final long SKIP_DELAY_MS = 600;
     private static final long SKIP_POLL_MS = 200;
 
+    // Automatic updates: one check each time the car starts. The head unit may join Wi-Fi after the engine
+    // starts, so a check that cannot reach GitHub is tried again for a few minutes.
+    private static final long AUTO_FIRST_MS = 30_000;
+    private static final long AUTO_RETRY_MS = 60_000;
+    private static final int AUTO_TRIES = 10;
+    // Stops a restart of this service, or the app replacing itself, from checking again straight away.
+    private static final long AUTO_MIN_GAP_MS = 10 * 60_000;
+
     private final Handler main = new Handler();
+    private final Runnable autoUpdateTick = this::autoUpdate;
+    private int lastIgnition = -1, autoTries;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             reconcile();
@@ -147,6 +157,7 @@ public final class CardService extends Service {
         int state = ignition.state();
         boolean card = CardSettings.isEnabled(this);
         boolean wireless = CardSettings.wireless(this);
+        trackIgnition(state);
         startup.wireless(wireless && state > 0 && !WifiTest.isRunning(this));
         if (state == 0) MainActivity.closeIfOpen();
         if (!card || state <= 0) {
@@ -159,7 +170,7 @@ public final class CardService extends Service {
                 songs.stop();
                 track = null;
             }
-            if (!card && !wireless) stopSelf();
+            if (!CardSettings.needsService(this)) stopSelf();
             return;
         }
         if (buttons == null) {
@@ -176,6 +187,31 @@ public final class CardService extends Service {
         }
         startup.feedback(CardSettings.feedback(this), view != null && buttons.isListening()
                 && page.hasStatusConnection(), page.isClear());
+    }
+
+    /** Starts the automatic update check when the ignition goes on. */
+    private void trackIgnition(int state) {
+        boolean wasOn = lastIgnition > 0;
+        lastIgnition = state;
+        if ((state > 0) == wasOn) return;
+        main.removeCallbacks(autoUpdateTick);
+        if (state <= 0) return;
+        long now = System.currentTimeMillis(), last = CardSettings.lastAutoUpdateCheck(this);
+        autoTries = 0;
+        // A clock that moved backwards cannot say how long ago it was, so check.
+        if (last > now || now - last >= AUTO_MIN_GAP_MS) main.postDelayed(autoUpdateTick, AUTO_FIRST_MS);
+    }
+
+    private void autoUpdate() {
+        if (destroyed || ignition.state() <= 0 || !CardSettings.autoUpdate(this) || ++autoTries > AUTO_TRIES) return;
+        // Installing closes the app, which would interrupt these.
+        boolean busy = WifiTest.isRunning(this) || StartupControl.wirelessBusy();
+        if (busy || !Updater.start(this, true, reached -> {
+            if (reached) CardSettings.setLastAutoUpdateCheck(this, System.currentTimeMillis());
+            else main.postDelayed(autoUpdateTick, AUTO_RETRY_MS);
+        })) {
+            main.postDelayed(autoUpdateTick, AUTO_RETRY_MS);
+        }
     }
 
     private void render() {

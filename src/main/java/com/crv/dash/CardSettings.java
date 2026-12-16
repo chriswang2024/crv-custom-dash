@@ -8,6 +8,10 @@ final class CardSettings {
     private static final String KEY_ENABLED = "card_enabled";
     private static final String KEY_WIRELESS = "wireless_carplay";
     private static final String KEY_POPUPS = "dash_feedback";
+    private static final String KEY_AUTO_UPDATE = "auto_update";
+    private static final String KEY_LAST_CHECK = "auto_update_checked";
+    private static final String KEY_SETUP_SEEN = "setup_seen";
+    private static final String KEY_SETUP_RESULT = "setup_result";
 
     private CardSettings() {
     }
@@ -39,7 +43,44 @@ final class CardSettings {
                 .putBoolean(KEY_POPUPS, enabled).apply();
     }
 
+    /** Off until chosen: the app installs new versions as root, so that is the owner's decision. */
+    static boolean autoUpdate(Context context) {
+        return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(KEY_AUTO_UPDATE, false);
+    }
+
+    static void setAutoUpdate(Context context, boolean enabled) {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_AUTO_UPDATE, enabled).apply();
+    }
+
+    /** When GitHub last answered an automatic check, in wall-clock milliseconds. */
+    static long lastAutoUpdateCheck(Context context) {
+        return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getLong(KEY_LAST_CHECK, 0);
+    }
+
+    static void setLastAutoUpdateCheck(Context context, long time) {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putLong(KEY_LAST_CHECK, time).apply();
+    }
+
+    /** Whether the setup check has been offered, so that it opens by itself only the first time. */
+    static boolean setupSeen(Context context) {
+        return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(KEY_SETUP_SEEN, false);
+    }
+
+    static void setSetupSeen(Context context) {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(KEY_SETUP_SEEN, true).apply();
+    }
+
+    /** What the last finished setup check found: 0 never run, 1 all good, 2 something needs attention. */
+    static int setupResult(Context context) {
+        return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getInt(KEY_SETUP_RESULT, 0);
+    }
+
+    static void setSetupResult(Context context, int result) {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putInt(KEY_SETUP_RESULT, result).apply();
+    }
+
     static boolean needsService(Context context) {
-        return isEnabled(context) || wireless(context);
+        return isEnabled(context) || wireless(context) || autoUpdate(context);
     }
 }

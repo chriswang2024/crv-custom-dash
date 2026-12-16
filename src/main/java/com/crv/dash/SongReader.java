@@ -82,6 +82,11 @@ final class SongReader {
         }
     }
 
+    /** Whether the factory audio service has answered. Unlike read(), tells "nothing playing" from "no service". */
+    boolean connected() {
+        return audio != null;
+    }
+
     /** Poll from one background thread. Returns null when playback metadata is unavailable. */
     Song read() {
         AudioService service = audio;

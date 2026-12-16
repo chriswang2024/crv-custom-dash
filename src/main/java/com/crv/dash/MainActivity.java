@@ -10,7 +10,6 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Shader;
-import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.content.Intent;
 import android.hardware.display.DisplayManager;
@@ -19,47 +18,58 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
 import android.view.Display;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 
 
+/** The settings screen, and the setup check that opens in its place the first time. */
 public final class MainActivity extends Activity {
     private static final long PREVIEW_MS = 20_000;
     private static final long POLL_MS = 1000;
-    private static final String NO_SONG = "No Media Playing";
+    // A screen at least this wide, in dp, gets two columns.
+    private static final float TWO_COLUMNS_DP = 640;
     private static final int DEMO_DURATION_SECONDS = 222;
     private static final int DEMO_START_SECONDS = 48;
     private static final int DEMO_STEP_SECONDS = 4;
     private static MainActivity open;
     private final Handler main = new Handler();
-    private final Runnable endPreview = () -> closePreview("Preview ended.");
+    private final Runnable endPreview = () -> closePreview("Demo ended.");
     private HandlerThread readerThread;
     private Handler reader;
     private SongReader songs;
     private NavCard[] demoCards;
+    private Ui ui;
+    private ScrollView home;
+    private SetupScreen setup;
+    private boolean showingSetup;
+
+    private ArtView art;
     private TextView songText;
     private TextView artistText;
     private TextView albumText;
+    private ToggleRow cardRow;
+    private ToggleRow feedbackRow;
+    private ToggleRow wirelessRow;
+    private ToggleRow autoRow;
+    private StatusIcon setupIcon;
+    private TextView setupText;
+    private TextView demoButton;
     private TextView status;
-    private TextView wirelessStatus;
-    private TextView feedbackStatus;
-    private Switch wirelessSwitch;
-    private Button updateButton;
-    private TextView updateStatus;
+    private TextView updateText;
+    private TextView updateButton;
     private final Runnable followSettings = new Runnable() {
         @Override public void run() {
-            refreshSettings();
-            main.postDelayed(this, POLL_MS);
+            if (showingSetup) setup.refresh();
+            else refreshSettings();
+            main.postDelayed(this, showingSetup ? 250 : POLL_MS);
         }
     };
-    private Button demoButton;
     private Presentation preview;
     private ClusterView panel;
     private SongReader.Song song;
@@ -79,103 +89,219 @@ public final class MainActivity extends Activity {
         // The background card runs on its own, so the car's ignition state can show it without this screen.
         if (CardSettings.needsService(this)) startService(new Intent(this, CardService.class));
 
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout screen = new LinearLayout(this);
-        screen.setOrientation(LinearLayout.VERTICAL);
-        screen.setPadding(dp(24), dp(20), dp(24), dp(20));
-        scroll.addView(screen);
+        ui = new Ui(this);
+        getWindow().setBackgroundDrawable(new ColorDrawable(Ui.BACKGROUND));
+        home = buildHome();
+        setup = new SetupScreen(this, ui, setupHost());
+        boolean updated = getIntent().getBooleanExtra("updated", false);
+        // The first time, and while a check is still running, the setup check comes first. An update that has just
+        // installed goes straight to its result instead.
+        if (SetupCheck.isRunning() || (!CardSettings.setupSeen(this) && !updated)) {
+            if (SetupCheck.isRunning()) setup.showResults();
+            showSetup();
+        } else {
+            showHome();
+        }
+        updateData(null);
+        // The install script opens the screen this way. The result is in the updates card.
+        if (updated) main.postDelayed(() -> home.fullScroll(View.FOCUS_DOWN), 500);
+    }
 
-        wirelessSwitch = addSwitch(screen, "Wireless CarPlay", CardSettings.wireless(this));
-        wirelessStatus = addHint(screen);
-        wirelessSwitch.setOnCheckedChangeListener((button, checked) -> {
+    // ---- screens ----
+
+    private void showHome() {
+        showingSetup = false;
+        closePreview("");
+        setContentView(home);
+        refreshSettings();
+    }
+
+    private void showSetup() {
+        showingSetup = true;
+        closePreview("");
+        setContentView(setup.view());
+        setup.refresh();
+    }
+
+    private ScrollView buildHome() {
+        boolean wide = ui.widthDp() >= TWO_COLUMNS_DP;
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Ui.BACKGROUND);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(ui.dp(24), ui.dp(20), ui.dp(24), ui.dp(24));
+        scroll.addView(page);
+
+        // Title, with the version beside it.
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.addView(ui.text("Cluster Display", 28, Ui.TEXT));
+        TextView subtitle = ui.text("Song and turn directions on the instrument cluster", 14, Ui.MUTED);
+        subtitle.setPadding(0, ui.dp(4), 0, 0);
+        titles.addView(subtitle);
+        header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView version = ui.text("v" + Updater.installedName(this), 14, Ui.MUTED);
+        version.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));
+        version.setBackgroundDrawable(ui.surface(Ui.IDLE_BACK, Ui.CARD_EDGE, 14));
+        header.addView(version);
+        page.addView(header, ui.spaced(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 16));
+
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout right = wide ? new LinearLayout(this) : left;
+        right.setOrientation(LinearLayout.VERTICAL);
+        left.addView(nowPlayingCard(), cardParams());
+        left.addView(clusterCard(), cardParams());
+        right.addView(setupCard(), cardParams());
+        right.addView(updatesCard(), cardParams());
+
+        if (wide) {
+            LinearLayout columns = new LinearLayout(this);
+            columns.setOrientation(LinearLayout.HORIZONTAL);
+            columns.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            columns.addView(right, ui.fill(14, 0, 0, 0));
+            page.addView(columns);
+        } else {
+            page.addView(left);
+        }
+        return scroll;
+    }
+
+    private LinearLayout.LayoutParams cardParams() {
+        return ui.spaced(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 14);
+    }
+
+    private View nowPlayingCard() {
+        LinearLayout card = ui.card();
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        art = new ArtView(this, 76);
+        card.addView(art);
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        songText = ui.text("", 22, Ui.TEXT);
+        songText.setSingleLine();
+        songText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        words.addView(songText);
+        artistText = ui.text("", 16, Ui.TEXT);
+        artistText.setSingleLine();
+        artistText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        artistText.setPadding(0, ui.dp(4), 0, 0);
+        words.addView(artistText);
+        albumText = ui.text("", 14, Ui.MUTED);
+        albumText.setSingleLine();
+        albumText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        albumText.setPadding(0, ui.dp(2), 0, 0);
+        words.addView(albumText);
+        card.addView(words, ui.fill(16, 0, 0, 0));
+        return card;
+    }
+
+    private View clusterCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.label("Cluster"));
+
+        cardRow = ui.toggle("Show card at car start", CardSettings.isEnabled(this));
+        card.addView(cardRow.view);
+        card.addView(ui.divider());
+        feedbackRow = ui.toggle("Track and volume changes", CardSettings.feedback(this));
+        card.addView(feedbackRow.view);
+        card.addView(ui.divider());
+        wirelessRow = ui.toggle("Wireless CarPlay", CardSettings.wireless(this));
+        card.addView(wirelessRow.view);
+
+        cardRow.setListener(checked -> {
+            CardSettings.setEnabled(this, checked);
+            settingsChanged();
+        });
+        feedbackRow.setListener(checked -> {
+            CardSettings.setFeedback(this, checked);
+            settingsChanged();
+        });
+        wirelessRow.setListener(checked -> {
             if (checked) WifiTest.password(this);
             CardSettings.setWireless(this, checked);
             settingsChanged();
         });
+        return card;
+    }
 
-        Switch cardSwitch = addSwitch(screen, "Show card when the car starts", CardSettings.isEnabled(this));
-        Switch feedback = addSwitch(screen, "Show track and volume changes on the card", CardSettings.feedback(this));
-        feedbackStatus = addHint(screen);
-        feedback.setEnabled(cardSwitch.isChecked() && StartupControl.hasFeedback());
-        feedback.setOnCheckedChangeListener((button, checked) -> {
-            CardSettings.setFeedback(this, checked);
-            settingsChanged();
-        });
+    private View setupCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.label("Setup"));
+        LinearLayout summary = new LinearLayout(this);
+        summary.setOrientation(LinearLayout.HORIZONTAL);
+        summary.setGravity(Gravity.CENTER_VERTICAL);
+        setupIcon = new StatusIcon(this, 30);
+        summary.addView(setupIcon);
+        setupText = ui.text("", 18, Ui.TEXT);
+        summary.addView(setupText, ui.fill(14, 0, 0, 0));
+        card.addView(summary);
 
-        cardSwitch.setOnCheckedChangeListener((button, checked) -> {
-            CardSettings.setEnabled(this, checked);
-            feedback.setEnabled(checked && StartupControl.hasFeedback());
-            settingsChanged();
-        });
-
-        songText = new TextView(this);
-        songText.setTextSize(30);
-        songText.setSingleLine();
-        songText.setPadding(0, dp(16), 0, 0);
-        screen.addView(songText);
-
-        artistText = new TextView(this);
-        artistText.setTextSize(18);
-        screen.addView(artistText);
-
-        albumText = new TextView(this);
-        albumText.setTextSize(16);
-        screen.addView(albumText);
-
-        demoButton = new Button(this);
-        demoButton.setText("Show demo");
-        demoButton.setOnClickListener(view -> {
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.addView(ui.button("Check setup", true, v -> {
+            // Show the pages from the start, since the point is to run the check.
+            setup = new SetupScreen(this, ui, setupHost());
+            showSetup();
+        }));
+        demoButton = ui.button("Show demo", false, v -> {
             if (preview == null) {
-                showPreview(true);
+                String problem = showPreview(true);
+                if (problem != null) setStatus(problem);
             } else {
                 closePreview("Demo ended.");
             }
         });
+        buttons.addView(demoButton, ui.spaced(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 12, 0, 0, 0));
+        card.addView(buttons, ui.spaced(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 14, 0, 0));
 
-        updateButton = new Button(this);
-        updateButton.setText("Update");
-        updateButton.setOnClickListener(view -> {
+        status = ui.text("", 14, Ui.MUTED);
+        status.setPadding(0, ui.dp(10), 0, 0);
+        status.setVisibility(View.GONE);
+        card.addView(status);
+        return card;
+    }
+
+    private SetupScreen.Host setupHost() {
+        return new SetupScreen.Host() {
+            @Override public void leave() {
+                showHome();
+            }
+
+            @Override public String showDemo() {
+                return showPreview(true);
+            }
+        };
+    }
+
+    private View updatesCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.label("Updates"));
+        updateText = ui.text("", 17, Ui.TEXT);
+        card.addView(updateText);
+        updateButton = ui.button("Update now", true, v -> {
             Updater.start(this);
             refreshSettings();
         });
-
-        LinearLayout testButtons = new LinearLayout(this);
-        testButtons.setOrientation(LinearLayout.HORIZONTAL);
-        testButtons.addView(demoButton, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        testButtons.addView(updateButton, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        screen.addView(testButtons);
-        updateStatus = addHint(screen);
-
-        status = new TextView(this);
-        status.setTextSize(16);
-        screen.addView(status);
-        useFont(screen, ClusterView.typeface(this));
-        setContentView(scroll);
-        updateData(null);
-        // The install script opens the screen this way. The result is at the bottom.
-        if (getIntent().getBooleanExtra("updated", false)) {
-            main.postDelayed(() -> scroll.smoothScrollTo(0, screen.getHeight()), 500);
-        }
+        card.addView(updateButton, ui.spaced(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 14, 0, 6));
+        card.addView(ui.divider());
+        autoRow = ui.toggle("Update automatically", CardSettings.autoUpdate(this));
+        autoRow.setHint("Checks when the car starts and Wi-Fi is available, then installs and restarts the card.");
+        autoRow.setListener(checked -> {
+            CardSettings.setAutoUpdate(this, checked);
+            settingsChanged();
+        });
+        card.addView(autoRow.view);
+        return card;
     }
 
-    private Switch addSwitch(LinearLayout screen, String title, boolean checked) {
-        Switch control = new Switch(this);
-        control.setText(title);
-        control.setChecked(checked);
-        control.setTextSize(20);
-        control.setMinHeight(dp(48));
-        screen.addView(control);
-        return control;
-    }
-
-    private TextView addHint(LinearLayout screen) {
-        TextView hint = new TextView(this);
-        hint.setTextSize(16);
-        hint.setPadding(0, 0, 0, dp(8));
-        screen.addView(hint);
-        return hint;
+    private void setStatus(String text) {
+        status.setText(text);
+        status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private void settingsChanged() {
@@ -188,25 +314,48 @@ public final class MainActivity extends Activity {
         boolean wireless = CardSettings.wireless(this);
         String state = StartupControl.wirelessState();
         boolean testing = WifiTest.isRunning(this);
-        wirelessSwitch.setEnabled(wireless || (StartupControl.hasWireless() && !testing));
-        if (!StartupControl.hasWireless()) wirelessStatus.setText("Wireless components unavailable. Use USB.");
-        else if (testing) wirelessStatus.setText("Waiting for the Wi-Fi test to finish.");
-        else if ("stopping".equals(state)) wirelessStatus.setText("Restoring USB CarPlay…");
-        else if (!wireless) wirelessStatus.setText("USB only. Enable wireless while parked with your paired iPhone unplugged.");
-        else if ("connected".equals(state)) wirelessStatus.setText("Connected wirelessly. Switch off to use USB.");
-        else if ("failed".equals(state)) wirelessStatus.setText("Could not restore CarPlay. Switch off and check the receiver.");
-        else if ("wired".equals(state)) wirelessStatus.setText("Using USB mode. Wireless will try again next start.");
-        else wirelessStatus.setText("Trying wireless. Connect USB for wired CarPlay.");
+        wirelessRow.setEnabled(wireless || (StartupControl.hasWireless() && !testing));
+        String wirelessHint;
+        if (!StartupControl.hasWireless()) wirelessHint = "Wireless components unavailable. Use USB.";
+        else if (testing) wirelessHint = "Waiting for the Wi-Fi test to finish.";
+        else if ("stopping".equals(state)) wirelessHint = "Restoring USB CarPlay…";
+        else if (!wireless) wirelessHint = "USB only. Enable wireless while parked with your paired iPhone unplugged.";
+        else if ("connected".equals(state)) wirelessHint = "Connected wirelessly. Switch off to use USB.";
+        else if ("failed".equals(state)) wirelessHint = "Could not restore CarPlay. Switch off and check the receiver.";
+        else if ("wired".equals(state)) wirelessHint = "Using USB mode. Wireless will try again next start.";
+        else wirelessHint = "Trying wireless. Connect USB for wired CarPlay.";
+        wirelessRow.setHint(wirelessHint);
 
-        updateStatus.setText(Updater.status(this));
+        updateText.setText(Updater.status(this));
         // Installing closes the app, which would interrupt these.
-        updateButton.setEnabled(!Updater.isBusy() && !testing && !StartupControl.wirelessBusy());
+        Ui.enable(updateButton, !Updater.isBusy() && !testing && !StartupControl.wirelessBusy());
 
-        if (!CardSettings.isEnabled(this)) feedbackStatus.setText("Card off. Honda shows track and volume changes.");
+        boolean card = CardSettings.isEnabled(this);
+        feedbackRow.setEnabled(card && StartupControl.hasFeedback());
+        String feedbackHint;
+        if (!card) feedbackHint = "Card off. Honda shows track and volume changes.";
         else if (!StartupControl.hasFeedback() || !CardSettings.feedback(this))
-            feedbackStatus.setText("Select Navigation on the cluster for music. Honda shows popups.");
-        else if (StartupControl.feedbackActive()) feedbackStatus.setText("Custom controls active on the Navigation page.");
-        else feedbackStatus.setText("While parked, select Navigation and leave the buttons idle for a few seconds.");
+            feedbackHint = "Select Navigation on the cluster for music. Honda shows popups.";
+        else if (StartupControl.feedbackActive()) feedbackHint = "Custom controls active on the Navigation page.";
+        else feedbackHint = "While parked, select Navigation and leave the buttons idle for a few seconds.";
+        feedbackRow.setHint(feedbackHint);
+
+        int found = CardSettings.setupResult(this);
+        if (SetupCheck.isRunning()) {
+            setupIcon.setState(SetupCheck.RUNNING);
+            setupText.setText("Checking…");
+        } else if (SetupCheck.hasResults()) {
+            int problems = SetupCheck.problems();
+            setupIcon.setState(problems == 0 ? SetupCheck.OK : SetupCheck.WARN);
+            setupText.setText(problems == 0 ? "All checks passed" : problems == 1 ? "One thing needs a look"
+                    : problems + " things need a look");
+        } else if (found != 0) {
+            setupIcon.setState(found == 1 ? SetupCheck.OK : SetupCheck.WARN);
+            setupText.setText(found == 1 ? "All checks passed" : "Needs attention");
+        } else {
+            setupIcon.setState(SetupCheck.PENDING);
+            setupText.setText("Not checked yet");
+        }
     }
 
     @Override
@@ -234,8 +383,15 @@ public final class MainActivity extends Activity {
         // force-stops the app of one that is slow to close. A force-stopped app gets no boot signal
         // and no service restart until someone taps its icon. CardService keeps running without this.
         // finish() belongs here: called from onStop, Android 4.2 leaves the screen half closed.
-        if (!isChangingConfigurations()) finish();
+        // The exception is a setup check waiting for the root app's popup, which pauses this screen.
+        if (!isChangingConfigurations() && !SetupCheck.isRunning()) finish();
         super.onPause();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (showingSetup && !setup.busy()) showHome();
+        else super.onBackPressed();
     }
 
     @Override
@@ -264,13 +420,11 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void showPreview(boolean demo) {
+    /** Shows the preview on the cluster. Returns what went wrong, or null. */
+    private String showPreview(boolean demo) {
         DisplayManager displays = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
         Display display = displays.getDisplay(1);
-        if (display == null || !display.isValid()) {
-            status.setText("The cluster display is unavailable.");
-            return;
-        }
+        if (display == null || !display.isValid()) return "The cluster display is unavailable.";
 
         Presentation candidate = new Presentation(this, display);
         candidate.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -301,15 +455,15 @@ public final class MainActivity extends Activity {
         } catch (WindowManager.BadTokenException | WindowManager.InvalidDisplayException error) {
             candidate.dismiss();
             demoPreview = false;
-            status.setText("Android could not open the cluster preview.");
-            return;
+            return "Android could not open the cluster preview.";
         }
 
         preview = candidate;
         panel = content;
         demoButton.setText("Stop demo");
-        status.setText("Demo preview shows sample navigation and music, and closes after 20 seconds.");
+        setStatus("Showing sample directions and music on the cluster for 20 seconds.");
         main.postDelayed(endPreview, PREVIEW_MS);
+        return null;
     }
 
     private void closePreview(String message) {
@@ -320,14 +474,18 @@ public final class MainActivity extends Activity {
         demoPreview = false;
         if (showing != null) showing.dismiss();
         demoButton.setText("Show demo");
-        status.setText(message);
+        setStatus(message);
     }
 
     private void updateData(SongReader.Song track) {
         song = track;
-        songText.setText(track == null ? NO_SONG : track.title);
-        artistText.setText(track == null || track.artist == null ? "" : track.artist);
+        songText.setText(track == null ? "Nothing playing" : track.title);
+        songText.setTextColor(track == null ? Ui.MUTED : Ui.TEXT);
+        artistText.setText(track == null ? "Play music over CarPlay." : track.artist == null ? "" : track.artist);
+        artistText.setTextColor(track == null ? Ui.DIM : Ui.TEXT);
+        artistText.setTextSize(track == null ? 14 : 16);
         albumText.setText(track == null || track.album == null ? "" : track.album);
+        art.setArtwork(track == null ? null : track.artwork);
         if (panel != null) {
             panel.setData(demoPreview ? demoSong() : song, demoPreview ? demoNav() : null);
         }
@@ -363,19 +521,4 @@ public final class MainActivity extends Activity {
         canvas.drawRect(0, 213, 256, 216, paint);
         return bitmap;
     }
-
-    /** Sets the typeface of every piece of text under a view, buttons and the switch included. */
-    private static void useFont(View view, Typeface face) {
-        if (view instanceof TextView) ((TextView) view).setTypeface(face);
-        if (view instanceof Switch) ((Switch) view).setSwitchTypeface(face);
-        if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) useFont(group.getChildAt(i), face);
-        }
-    }
-
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
 }

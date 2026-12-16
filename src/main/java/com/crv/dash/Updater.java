@@ -24,6 +24,9 @@ import java.util.Arrays;
  * Updates the app from the project's GitHub releases. The download has to match its published checksum and be
  * signed with this app's key. A root script then installs it and reopens the app, because Android ends the app
  * while it is being replaced.
+ *
+ * An automatic update (see CardService) differs in one way: afterwards it restarts only the background service,
+ * where a manual one reopens the settings screen, which would pop up over CarPlay as the car starts.
  */
 final class Updater {
     private static final String TAG = "CrvUpdate";
@@ -35,18 +38,30 @@ final class Updater {
     private static volatile boolean running;
     private static volatile long installStarted;
 
+    /** Told when an update run ends. Called on the updater's thread. */
+    interface Done {
+        /** @param reachedGitHub whether the release details were read, as opposed to no network or a timeout */
+        void finished(boolean reachedGitHub);
+    }
+
     private Updater() {
     }
 
-    static synchronized void start(Context context) {
-        if (isBusy()) return;
+    static void start(Context context) {
+        start(context, false, null);
+    }
+
+    /** Returns false, and does nothing, if an update is already under way. */
+    static synchronized boolean start(Context context, boolean automatic, Done done) {
+        if (isBusy()) return false;
         running = true;
         installStarted = 0;
         message = "Checking GitHub…";
         Context app = context.getApplicationContext();
         new Thread(() -> {
+            boolean[] reached = new boolean[1];
             try {
-                update(app);
+                update(app, automatic, reached);
             } catch (UnknownHostException error) {
                 fail("no internet connection");
             } catch (IOException | RuntimeException error) {
@@ -54,8 +69,10 @@ final class Updater {
                 fail(error.getMessage() == null ? error.toString() : error.getMessage());
             } finally {
                 running = false;
+                if (done != null) done.finished(reached[0]);
             }
         }, "updater").start();
+        return true;
     }
 
     static boolean isBusy() {
@@ -82,15 +99,12 @@ final class Updater {
         message = "Update failed: " + reason + ". The app was not changed.";
     }
 
-    private static void update(Context context) throws IOException {
+    private static void update(Context context, boolean automatic, boolean[] reached) throws IOException {
         File folder = folder(context);
         if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("no space for the download");
-        SecureConnection web;
-        try (InputStream roots = context.getAssets().open("update/roots.pem")) {
-            web = new SecureConnection(roots);
-        }
-        UpdateInfo latest = UpdateInfo.parse(text(web.open(RELEASES + "latest/download/update.txt")));
-        if (latest == null) throw new IOException("the release details are incomplete");
+        SecureConnection web = connect(context);
+        UpdateInfo latest = latest(web);
+        reached[0] = true;
         PackageInfo current = installed(context);
         if (latest.version <= current.versionCode) {
             message = "Version " + current.versionName + " is the latest.";
@@ -111,12 +125,34 @@ final class Updater {
         try {
             // In a session of its own, like WifiTest, so that it outlives this app.
             new ProcessBuilder("/system/xbin/su", "-c", "/system/xbin/busybox setsid /system/bin/sh "
-                    + script.getAbsolutePath() + " " + folder.getAbsolutePath() + " </dev/null >/dev/null 2>&1 &")
+                    + script.getAbsolutePath() + " " + folder.getAbsolutePath() + (automatic ? " auto" : "")
+                    + " </dev/null >/dev/null 2>&1 &")
                     .start();
         } catch (IOException error) {
             installStarted = 0;
             throw new IOException("no root access");
         }
+    }
+
+    static SecureConnection connect(Context context) throws IOException {
+        try (InputStream roots = context.getAssets().open("update/roots.pem")) {
+            return new SecureConnection(roots);
+        }
+    }
+
+    /** The newest release's description. Throws if GitHub cannot be reached or the description is unusable. */
+    static UpdateInfo latest(SecureConnection web) throws IOException {
+        UpdateInfo latest = UpdateInfo.parse(text(web.open(RELEASES + "latest/download/update.txt")));
+        if (latest == null) throw new IOException("the release details are incomplete");
+        return latest;
+    }
+
+    static int installedVersion(Context context) {
+        return installed(context).versionCode;
+    }
+
+    static String installedName(Context context) {
+        return installed(context).versionName;
     }
 
     private static void download(HttpURLConnection connection, UpdateInfo latest, File apk) throws IOException {
