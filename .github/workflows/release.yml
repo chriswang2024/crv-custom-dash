@@ -1,0 +1,65 @@
+# Builds the app after each push that changes it and publishes the result as a release, where the app's Update
+# button finds it.
+#
+# Needs a repository secret named SIGNING_KEY with the signing key (build/custom-dash-test.jks) in base64. Android
+# only accepts an update signed with the same key as the installed app.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'build.ps1', '.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The version is the number of commits.
+          persist-credentials: false
+
+      - name: Test
+        run: |
+          mkdir "$RUNNER_TEMP/test"
+          javac -d "$RUNNER_TEMP/test" src/main/java/com/crv/dash/{NavParser,UpdateInfo}.java src/test/java/com/crv/dash/*.java
+          java -cp "$RUNNER_TEMP/test" com.crv.dash.NavParserTest
+          java -cp "$RUNNER_TEMP/test" com.crv.dash.UpdateInfoTest
+
+      - name: Build
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          # Without the key the build would make a new one, and the car would refuse the result.
+          if [ -z "$SIGNING_KEY" ]; then echo "::error::The SIGNING_KEY secret is missing."; exit 1; fi
+          mkdir -p build
+          base64 -d <<< "$SIGNING_KEY" > build/custom-dash-test.jks
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$tools" "platforms;android-34" "build-tools;35.0.0" > /dev/null || true
+          pwsh -NoProfile -File ./build.ps1 -NoLocalAssets
+          rm build/custom-dash-test.jks
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(git rev-list --count HEAD)
+          cd build
+          {
+            echo "version=$version"
+            echo "name=0.1.$version"
+            echo "size=$(stat -c %s custom-dash.apk)"
+            echo "sha256=$(sha256sum custom-dash.apk | cut -d ' ' -f 1)"
+          } > update.txt
+          cat update.txt
+          gh release create "build-$version" custom-dash.apk update.txt --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "0.1.$version" --notes "$(git log -1 --format=%s)"

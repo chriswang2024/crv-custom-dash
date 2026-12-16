@@ -61,20 +61,26 @@ final class NavParser {
 
     static final class Banner {
         /** A route is showing, but the head unit's bar hides part of the banner. */
-        static final Banner COVERED = new Banner(null, null, new ArrayList<Mask>(), false);
+        static final Banner COVERED = new Banner(null, null, null, new ArrayList<Mask>(), null, false);
 
-        /** The arrow, or null when the banner has none (for example "Rerouting..."). */
+        /** The primary maneuver arrow, when shown on its own. */
         final Mask icon;
+        /** The lane guidance strip, including dimmed lanes. */
+        final Mask lanes;
         /** The distance line, or null when the banner shows only words. */
         final Mask headline;
         /** The remaining text lines, top to bottom. */
         final List<Mask> lines;
+        /** The arrow and text from the full-screen next-turn footer. */
+        final Mask nextTurn;
         final boolean multiView;
 
-        Banner(Mask icon, Mask headline, List<Mask> lines, boolean multiView) {
+        Banner(Mask icon, Mask lanes, Mask headline, List<Mask> lines, Mask nextTurn, boolean multiView) {
             this.icon = icon;
+            this.lanes = lanes;
             this.headline = headline;
             this.lines = lines;
+            this.nextTurn = nextTurn;
             this.multiView = multiView;
         }
 
@@ -82,9 +88,10 @@ final class NavParser {
         int signature() {
             int hash = multiView ? 1 : 2;
             hash = mix(hash, icon);
+            hash = mix(hash, lanes);
             hash = mix(hash, headline);
             for (Mask line : lines) hash = mix(hash, line);
-            return hash;
+            return mix(hash, nextTurn);
         }
 
         private static int mix(int hash, Mask mask) {
@@ -92,7 +99,7 @@ final class NavParser {
             hash = hash * 31 + mask.width;
             hash = hash * 31 + mask.height;
             // Coarse opacity, so small compression noise does not count as a change.
-            for (int i = 0; i < mask.alpha.length; i += 3) hash = hash * 31 + ((mask.alpha[i] & 0xff) >> 7);
+            for (int i = 0; i < mask.alpha.length; i += 3) hash = hash * 31 + ((mask.alpha[i] & 0xff) >> 6);
             return hash;
         }
     }
@@ -124,7 +131,7 @@ final class NavParser {
     private static final int FULL_LEFT = 114;
     private static final int FULL_RIGHT = 434;
     private static final int FULL_TOP = 14;
-    private static final int FULL_LIMIT = 240;
+    private static final int FULL_LIMIT = 280; // allows a footer or bottom edge after three instruction lines
     // Multi-view screen: the direction card's content area, and the "arrival" pill under the map.
     private static final int MULTI_LEFT = 462;
     private static final int MULTI_RIGHT = 784;
@@ -134,6 +141,7 @@ final class NavParser {
     // The cards' rounded corners, so the map showing past them is not mistaken for text.
     private static final int CORNER_RADIUS = 44;
     private static final int PRESENT = 110;
+    private static final int DIM_LANE = 8;
 
     private final Gray cardLabel;
     private final Gray pillLabel;
@@ -150,14 +158,17 @@ final class NavParser {
         // two heights (with and without "Share ETA").
         if (match(rgba, offset, pillLabel, 254, 290, 419, 427) >= MATCH_MINIMUM) {
             if (headUnitBar(rgba, offset)) return Banner.COVERED;
-            return extract(rgba, offset, MULTI_LEFT, MULTI_TOP, MULTI_RIGHT, MULTI_BOTTOM, true);
+            return extract(rgba, offset, MULTI_LEFT, MULTI_TOP, MULTI_RIGHT, MULTI_BOTTOM, true, -1);
         }
         if (match(rgba, offset, cardLabel, 130, 140, 416, 426) >= MATCH_MINIMUM
                 || match(rgba, offset, cardLabel, 130, 140, 361, 371) >= MATCH_MINIMUM) {
             if (headUnitBar(rgba, offset)) return Banner.COVERED;
-            int bottom = cardBottom(rgba, offset);
-            if (bottom - FULL_TOP < 60) return null;
-            return extract(rgba, offset, FULL_LEFT, FULL_TOP, FULL_RIGHT, bottom, false);
+            int edge = cardEdge(rgba, offset, 90, FULL_LIMIT);
+            if (edge < 0) return null;
+            int footerBottom = footerBottom(rgba, offset, edge);
+            int bottom = footerBottom >= 0 ? footerBottom : edge;
+            return extract(rgba, offset, FULL_LEFT, FULL_TOP, FULL_RIGHT, bottom - 4, false,
+                    footerBottom >= 0 ? edge : -1);
         }
         return null;
     }
@@ -250,39 +261,65 @@ final class NavParser {
         return Math.abs(cross) / Math.sqrt(energy * labelEnergy);
     }
 
-    /**
-     * The full screen's banner ends where the "next turn" row or the map begins. Follow the empty left
-     * padding downward until its brightness steps sharply.
-     */
-    private int cardBottom(byte[] rgba, int offset) {
-        for (int y = 34; y < FULL_LIMIT; y++) {
-            if (Math.abs(padding(rgba, offset, y) - padding(rgba, offset, y - 3)) > 13) return y - 4;
+    /** Finds the horizontal transition to the map or next-turn footer in full-screen Maps. */
+    private static int cardEdge(byte[] rgba, int offset, int fromY, int toY) {
+        // The lower edge is straight between the rounded corners. Sample that span below the arrow
+        // and distance. A map label or a glyph affects fewer samples than an edge across the card.
+        int stride = FRAME_WIDTH * 4;
+        for (int y = fromY; y < toY; y++) {
+            int edgeSamples = 0;
+            for (int x = FULL_LEFT + 35; x <= FULL_RIGHT - 35; x += 10) {
+                int below = offset + y * stride + x * 4;
+                int above = below - 3 * stride;
+                // Compare RGB so we can see the edge even when card and map have similar brightness.
+                // Check a wider span too, since the fill persists beyond a glyph's thin stroke.
+                if (colorStep(rgba, above, below, 5)
+                        && colorStep(rgba, above - 2 * stride, below + 2 * stride, 5)) edgeSamples++;
+            }
+            if (edgeSamples >= 20) return y;
         }
-        return FULL_LIMIT;
+        return -1; // An unbounded crop can include the map's street and business labels.
     }
 
-    private int padding(byte[] rgba, int offset, int y) {
-        int sum = 0;
-        for (int x = 113; x < 119; x++) sum += lum(rgba, offset, x, y);
-        return sum / 6;
+    /** A footer continues the same card below the divider and has its own lower edge. */
+    private static int footerBottom(byte[] rgba, int offset, int divider) {
+        // At a divider, both straight sides continue below the change in fill. At a rounded bottom,
+        // the outer padding is already part of the map. Check two rows to avoid a crossing road.
+        for (int y = divider + 7; y <= divider + 13; y += 6) {
+            int row = offset + y * FRAME_WIDTH * 4;
+            if (!colorStep(rgba, row + 100 * 4, row + 115 * 4, 5)
+                    || !colorStep(rgba, row + 432 * 4, row + 448 * 4, 5)) return -1;
+        }
+        // The footer is about 50 pixels high, with extra room when its text wraps.
+        return cardEdge(rgba, offset, divider + 41, Math.min(divider + 92, 350));
+    }
+
+    private static boolean colorStep(byte[] rgba, int a, int b, int minimum) {
+        return Math.abs((rgba[a] & 0xff) - (rgba[b] & 0xff)) >= minimum
+                || Math.abs((rgba[a + 1] & 0xff) - (rgba[b + 1] & 0xff)) >= minimum
+                || Math.abs((rgba[a + 2] & 0xff) - (rgba[b + 2] & 0xff)) >= minimum;
     }
 
     private Banner extract(byte[] rgba, int offset, int left, int top, int right, int bottom,
-            boolean multiView) {
+            boolean multiView, int footerTop) {
         int width = right - left;
         int height = bottom - top;
         int[] alpha = new int[width * height];
         int[] histogram = new int[256];
+        boolean lightCard = lightBackground(rgba, offset, left, right, top + 5);
+        boolean lightFooter = footerTop >= 0 && lightBackground(rgba, offset, left, right, footerTop + 7);
         for (int y = 0; y < height; y++) {
-            // The card's own color, per row: most of a row is background. Cards are tinted and graded.
+            // Determine polarity from blank padding. A wide line can put more ink than background
+            // in a row, so sample the darker quarter for white text and the lighter quarter for dark text.
+            boolean light = footerTop >= 0 && top + y >= footerTop ? lightFooter : lightCard;
+            int rank = light ? width * 3 / 4 : width / 4;
             java.util.Arrays.fill(histogram, 0);
             for (int x = 0; x < width; x++) histogram[lum(rgba, offset, left + x, top + y)]++;
             int background = 0;
             for (int seen = 0; background < 255; background++) {
                 seen += histogram[background];
-                if (seen * 2 >= width) break;
+                if (seen >= rank) break;
             }
-            boolean light = background > 150; // a day-mode card with dark text
             int range = Math.max(70, (light ? background - 20 : 235 - background) - 25);
             for (int x = 0; x < width; x++) {
                 int difference = lum(rgba, offset, left + x, top + y) - background;
@@ -299,12 +336,14 @@ final class NavParser {
             }
         }
 
-        List<Box> bands = rows(alpha, width, new Box(0, 0, width, height));
+        int primaryEnd = footerTop < 0 ? height : footerTop - top - 4;
+        List<Box> bands = rows(alpha, width, new Box(0, 0, width, primaryEnd));
         if (bands.isEmpty()) return null;
 
+        Mask lanes = multiView ? null : laneStrip(alpha, width, bands, left, top);
         Box icon = null;
         List<Box> text = new ArrayList<Box>();
-        for (int i = 0; i < bands.size(); i++) {
+        for (int i = lanes == null ? 0 : 1; i < bands.size(); i++) {
             Box band = bands.get(i);
             Box rest = band;
             if (icon == null && i == 0) {
@@ -326,17 +365,35 @@ final class NavParser {
             }
         }
 
-        // Drop specks and the rerouting spinner, which is small and roughly square.
+        if (icon == null && multiView) {
+            // A long instruction wraps to three lines, and the arrow, centered beside them, then starts below
+            // the distance. The distance is a row of its own and the arrow joins the lines next to it, so look
+            // for the arrow in the card as a whole.
+            Box all = trim(alpha, width, new Box(0, 0, width, height));
+            Box first = all == null ? null : firstColumnGroup(alpha, width, all, 10);
+            if (first != null && isArrow(alpha, width, first)) {
+                Box after = trim(alpha, width, new Box(first.right, 0, width, height));
+                if (after != null) {
+                    icon = first;
+                    text = rows(alpha, width, after);
+                }
+            }
+        }
+
+        // A wrapped road shield can occupy a short row by itself at the left edge of the instruction.
+        // The rerouting spinner sits in the middle of the card.
         List<Box> kept = new ArrayList<Box>();
         for (Box line : text) {
-            if (line.height() >= 12 && line.width() >= 20 && line.width() * 2 > line.height() * 3) {
+            if (isTextLine(line) || (!multiView && isWrappedShield(line, kept))) {
                 kept.add(line);
             }
         }
         if (kept.isEmpty() || kept.size() > 4) return null; // no words, or not a direction card
 
         Box headline = null;
-        if (kept.size() >= 2 && icon != null) {
+        if (lanes != null) {
+            headline = kept.get(0); // lane guidance puts the distance on its own row below the arrows
+        } else if (kept.size() >= 2 && icon != null) {
             Box first = kept.get(0);
             if (multiView) {
                 // The distance is bold and the street is not.
@@ -353,8 +410,68 @@ final class NavParser {
 
         List<Mask> lines = new ArrayList<Mask>();
         for (Box line : kept) lines.add(cut(alpha, width, line, left, top));
-        return new Banner(icon == null ? null : cut(alpha, width, icon, left, top),
-                headline == null ? null : cut(alpha, width, headline, left, top), lines, multiView);
+        Mask nextTurn = footerTop < 0 ? null : nextTurn(alpha, width, height, left, top, footerTop);
+        return new Banner(icon == null ? null : cut(alpha, width, icon, left, top), lanes,
+                headline == null ? null : cut(alpha, width, headline, left, top), lines, nextTurn, multiView);
+    }
+
+    private static boolean lightBackground(byte[] rgba, int offset, int left, int right, int y) {
+        int light = 0;
+        int samples = 0;
+        for (int x = left + 35; x <= right - 35; x += 10) {
+            if (lum(rgba, offset, x, y) > 150) light++;
+            samples++;
+        }
+        return light * 2 > samples;
+    }
+
+    private static boolean isTextLine(Box line) {
+        return line.height() >= 12 && line.width() >= 20 && line.width() * 2 > line.height() * 3;
+    }
+
+    private static boolean isWrappedShield(Box line, List<Box> kept) {
+        return !kept.isEmpty() && line.left < 35 && line.width() >= 20 && line.height() >= 18
+                && line.height() <= 38 && kept.get(kept.size() - 1).left < 35;
+    }
+
+    private static Mask laneStrip(int[] alpha, int width, List<Box> bands, int left, int top) {
+        if (bands.size() < 3) return null;
+        Box arrows = bands.get(0);
+        Box distance = bands.get(1);
+        // On the full screen, a lane strip has a left-aligned distance around y = 100, then the street.
+        // The ordinary card puts the distance beside its arrow and starts the street around y = 120.
+        if (arrows.top + top > 54 || arrows.bottom + top > 92 || distance.top + top < 93
+                || distance.top + top > 114 || distance.left > 45 || !isTextLine(distance)) return null;
+        Box strip = new Box(0, Math.max(0, arrows.top - 4), width, Math.min(distance.top, arrows.bottom + 5));
+        Box visible = trim(alpha, width, strip, DIM_LANE);
+        if (visible == null) return null;
+        Mask mask = cut(alpha, width, visible, left, top);
+        // Lift the dim arrows enough to see on the black cluster while keeping the chosen lanes brighter.
+        for (int i = 0; i < mask.alpha.length; i++) {
+            int value = mask.alpha[i] & 0xff;
+            mask.alpha[i] = value <= DIM_LANE ? 0 : (byte) Math.round(Math.sqrt(value * 255));
+        }
+        return mask;
+    }
+
+    private static Mask nextTurn(int[] alpha, int width, int height, int left, int top, int footerTop) {
+        Box footer = trim(alpha, width, new Box(0, footerTop - top + 5, width, height));
+        if (footer == null || footer.height() > 72) return null;
+        Box arrow = firstColumnGroup(alpha, width, footer, 8);
+        if (arrow == null || arrow.left > 60 || arrow.width() < 13 || arrow.width() > 45
+                || arrow.height() < 16 || arrow.height() > 40) return null;
+        Box words = trim(alpha, width, new Box(arrow.right, footer.top, footer.right, footer.bottom));
+        if (words == null || words.width() < 40 || words.height() < 12) return null;
+        return cut(alpha, width, footer, left, top);
+    }
+
+    /**
+     * True for a tall, narrow group at the left that is one solid piece. Two stacked words are not: there is an
+     * empty gap between their rows.
+     */
+    private static boolean isArrow(int[] alpha, int stride, Box group) {
+        return group.height() >= 36 && group.width() >= 18 && group.width() <= 90 && group.left < 70
+                && rows(alpha, stride, group).size() == 1;
     }
 
     /** True for a pixel in a corner of the card's bounds that the rounded card does not cover. */
@@ -410,13 +527,17 @@ final class NavParser {
 
     /** Shrinks an area to its inked pixels, or returns null when there are none. */
     private static Box trim(int[] alpha, int stride, Box area) {
+        return trim(alpha, stride, area, PRESENT);
+    }
+
+    private static Box trim(int[] alpha, int stride, Box area, int threshold) {
         int left = area.right;
         int right = area.left;
         int top = area.bottom;
         int bottom = area.top;
         for (int y = area.top; y < area.bottom; y++) {
             for (int x = area.left; x < area.right; x++) {
-                if (alpha[y * stride + x] <= PRESENT) continue;
+                if (alpha[y * stride + x] <= threshold) continue;
                 left = Math.min(left, x);
                 right = Math.max(right, x + 1);
                 top = Math.min(top, y);

@@ -3,11 +3,13 @@ param(
     [string]$JavaHome,
     [string]$BuildToolsVersion = '35.0.0',
     [int]$CompileSdk = 34,
-    # Leave out the files in local\assets, to build exactly what the repository contains.
+    # Leave out the files in local/assets, to build exactly what the repository contains.
     [switch]$NoLocalAssets
 )
 
 $ErrorActionPreference = 'Stop'
+$windowsHost = $PSVersionTable.PSEdition -eq 'Desktop' -or $IsWindows
+$executableSuffix = if ($windowsHost) { '.exe' } else { '' }
 
 if (-not $AndroidSdk) {
     $AndroidSdk = $env:ANDROID_HOME
@@ -16,13 +18,25 @@ if (-not $AndroidSdk) {
     $AndroidSdk = $env:ANDROID_SDK_ROOT
 }
 if (-not $AndroidSdk) {
-    $AndroidSdk = Join-Path $env:LOCALAPPDATA 'Android\Sdk'
+    if ($windowsHost) {
+        $AndroidSdk = Join-Path $env:LOCALAPPDATA 'Android/Sdk'
+    } elseif ($IsMacOS) {
+        $AndroidSdk = Join-Path $HOME 'Library/Android/sdk'
+    } else {
+        throw 'Set ANDROID_HOME or pass -AndroidSdk with the Android SDK path.'
+    }
 }
 if (-not $JavaHome) {
     $JavaHome = $env:JAVA_HOME
 }
 if (-not $JavaHome) {
-    $JavaHome = Join-Path $env:ProgramFiles 'Android\Android Studio\jbr'
+    if ($windowsHost) {
+        $JavaHome = Join-Path $env:ProgramFiles 'Android/Android Studio/jbr'
+    } elseif ($IsMacOS) {
+        $JavaHome = '/Applications/Android Studio.app/Contents/jbr/Contents/Home'
+    } else {
+        throw 'Set JAVA_HOME or pass -JavaHome with the JDK path.'
+    }
 }
 
 function Invoke-BuildTool {
@@ -34,16 +48,16 @@ function Invoke-BuildTool {
     }
 }
 
-$sdkTools = Join-Path $AndroidSdk "build-tools\$BuildToolsVersion"
-$androidJar = Join-Path $AndroidSdk "platforms\android-$CompileSdk\android.jar"
-$aapt = Join-Path $sdkTools 'aapt.exe'
-$zipalign = Join-Path $sdkTools 'zipalign.exe'
-$d8Jar = Join-Path $sdkTools 'lib\d8.jar'
-$signerJar = Join-Path $sdkTools 'lib\apksigner.jar'
-$java = Join-Path $JavaHome 'bin\java.exe'
-$javac = Join-Path $JavaHome 'bin\javac.exe'
-$jar = Join-Path $JavaHome 'bin\jar.exe'
-$keytool = Join-Path $JavaHome 'bin\keytool.exe'
+$sdkTools = Join-Path $AndroidSdk "build-tools/$BuildToolsVersion"
+$androidJar = Join-Path $AndroidSdk "platforms/android-$CompileSdk/android.jar"
+$aapt = Join-Path $sdkTools "aapt$executableSuffix"
+$zipalign = Join-Path $sdkTools "zipalign$executableSuffix"
+$d8Jar = Join-Path $sdkTools 'lib/d8.jar'
+$signerJar = Join-Path $sdkTools 'lib/apksigner.jar'
+$java = Join-Path $JavaHome "bin/java$executableSuffix"
+$javac = Join-Path $JavaHome "bin/javac$executableSuffix"
+$jar = Join-Path $JavaHome "bin/jar$executableSuffix"
+$keytool = Join-Path $JavaHome "bin/keytool$executableSuffix"
 
 foreach ($dependency in @($androidJar, $aapt, $zipalign, $d8Jar, $signerJar, $java, $javac, $jar, $keytool)) {
     if (-not (Test-Path -LiteralPath $dependency -PathType Leaf)) {
@@ -51,7 +65,7 @@ foreach ($dependency in @($androidJar, $aapt, $zipalign, $d8Jar, $signerJar, $ja
     }
 }
 
-$sourceRoot = Join-Path $PSScriptRoot 'src\main'
+$sourceRoot = Join-Path $PSScriptRoot 'src/main'
 $manifest = Join-Path $sourceRoot 'AndroidManifest.xml'
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'java') -Recurse -File -Filter '*.java' |
     ForEach-Object FullName)
@@ -61,6 +75,31 @@ if ($sources.Count -eq 0) {
 
 $outputRoot = Join-Path $PSScriptRoot 'build'
 New-Item -ItemType Directory -Path $outputRoot -Force | Out-Null
+
+# Each commit raises the version, which is how the app recognizes a newer release.
+$versionCode = 1
+if ((Test-Path -LiteralPath (Join-Path $PSScriptRoot '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+    $commits = & git -C $PSScriptRoot rev-list --count HEAD
+    if ($LASTEXITCODE -eq 0) { $versionCode = [int]$commits }
+}
+$versionName = "0.1.$versionCode"
+
+# Conscrypt gives Android 4.2 the encryption that GitHub requires. It is downloaded once and checked.
+$conscryptVersion = '2.5.3'
+$conscryptHash = '551ae4e301c571760d1791e647db6ed1dcb10d34dcae7aa12b67f220f2ce98d1'
+$conscrypt = Join-Path $outputRoot "conscrypt-android-$conscryptVersion.aar"
+if (-not (Test-Path -LiteralPath $conscrypt -PathType Leaf)) {
+    if ($PSVersionTable.PSEdition -eq 'Desktop') {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    }
+    Invoke-WebRequest -UseBasicParsing -OutFile $conscrypt -Uri ('https://repo1.maven.org/maven2/org/conscrypt/' +
+        "conscrypt-android/$conscryptVersion/conscrypt-android-$conscryptVersion.aar")
+}
+if ((Get-FileHash -LiteralPath $conscrypt -Algorithm SHA256).Hash -ne $conscryptHash) {
+    Remove-Item -LiteralPath $conscrypt
+    throw 'The Conscrypt download did not match its expected checksum. Run the build again.'
+}
+
 $stageName = 'apk-' + [Guid]::NewGuid().ToString('N')
 $stage = Join-Path $outputRoot $stageName
 $classes = Join-Path $stage 'classes'
@@ -74,12 +113,28 @@ try {
     $testKey = Join-Path $outputRoot 'custom-dash-test.jks'
     $apk = Join-Path $outputRoot 'custom-dash.apk'
 
-    Invoke-BuildTool $javac (@('--release', '8', '-Xlint:-options', '-encoding', 'UTF-8', '-classpath', $androidJar,
+    $conscryptJar = Join-Path $stage 'conscrypt.jar'
+    $native = Join-Path $stage 'native'
+    $nativeFolder = Join-Path $native 'lib/armeabi-v7a'
+    New-Item -ItemType Directory -Path $nativeFolder | Out-Null
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($conscrypt)
+    try {
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry('classes.jar'), $conscryptJar)
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry('jni/armeabi-v7a/libconscrypt_jni.so'),
+            (Join-Path $nativeFolder 'libconscrypt_jni.so'))
+    } finally {
+        $archive.Dispose()
+    }
+
+    $classPath = $androidJar + [IO.Path]::PathSeparator + $conscryptJar
+    Invoke-BuildTool $javac (@('--release', '8', '-Xlint:-options', '-encoding', 'UTF-8', '-classpath', $classPath,
         '-d', $classes) + $sources)
     Invoke-BuildTool $jar @('cf', $classJar, '-C', $classes, '.')
     Invoke-BuildTool $java @('-cp', $d8Jar, 'com.android.tools.r8.D8', '--min-api', '17', '--lib', $androidJar,
-        '--output', $stage, $classJar)
-    $aaptArguments = @('package', '-f', '-M', $manifest, '-I', $androidJar)
+        '--output', $stage, $classJar, $conscryptJar)
+    $aaptArguments = @('package', '-f', '-M', $manifest, '-I', $androidJar, '--replace-version',
+        '--version-code', $versionCode, '--version-name', $versionName)
     $resourceRoot = Join-Path $sourceRoot 'res'
     if (Test-Path -LiteralPath $resourceRoot -PathType Container) {
         $aaptArguments += @('-S', $resourceRoot)
@@ -89,15 +144,15 @@ try {
         $aaptArguments += @('-A', $assetRoot)
     }
     # Private extras, such as a personal font, kept out of the repository (see .gitignore).
-    $localAssetRoot = Join-Path $PSScriptRoot 'local\assets'
+    $localAssetRoot = Join-Path $PSScriptRoot 'local/assets'
     if (-not $NoLocalAssets -and (Test-Path -LiteralPath $localAssetRoot -PathType Container)) {
         $aaptArguments += @('-A', $localAssetRoot)
     }
     Invoke-BuildTool $aapt ($aaptArguments + @('-F', $unsigned))
-    Invoke-BuildTool $jar @('uf', $unsigned, '-C', $stage, 'classes.dex')
+    Invoke-BuildTool $jar @('uf', $unsigned, '-C', $stage, 'classes.dex', '-C', $native, 'lib')
     Invoke-BuildTool $zipalign @('-f', '4', $unsigned, $aligned)
 
-    # Keep the development key so subsequent builds can update this APK on the head unit.
+    # Keep the signing key so subsequent builds can update this APK on the head unit.
     if (-not (Test-Path -LiteralPath $testKey -PathType Leaf)) {
         $newKey = Join-Path $stage 'new-test-key.jks'
         Invoke-BuildTool $keytool @('-genkeypair', '-noprompt', '-keystore', $newKey, '-storetype', 'JKS',

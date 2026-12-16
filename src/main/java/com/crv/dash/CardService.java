@@ -22,39 +22,65 @@ import android.view.WindowManager;
  */
 public final class CardService extends Service {
     private static final long POLL_MS = 1000;
+    // After a skip, the song is read more often until the new one appears, so that the card changes on time.
+    private static final long SKIP_DELAY_MS = 600;
+    private static final long SKIP_POLL_MS = 200;
 
     private final Handler main = new Handler();
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            if (!CardSettings.isEnabled(CardService.this)) {
-                stopSelf();
-                return;
-            }
-            refresh();
+            reconcile();
+            if (presentation != null && !reading) refresh();
             main.postDelayed(this, POLL_MS);
+        }
+    };
+    private final Runnable skipTick = new Runnable() {
+        @Override public void run() {
+            if (view == null || !view.isSkipping()) return;
+            if (!reading) refresh();
+            main.postDelayed(this, SKIP_POLL_MS);
         }
     };
     private HandlerThread readerThread;
     private Handler reader;
     private IgnitionReader ignition;
+    private StartupControl startup;
+    private ClusterPageReader page;
+    private ButtonRecorder buttons;
+    private boolean destroyed, reading;
     private SongReader songs;
     private NavReader navigation;
     private SongReader.Song track;
     private NavCard navCard;
     private Presentation presentation;
     private ClusterView view;
+    private void onVolume(int level) {
+        main.post(() -> {
+            if (showsFeedback()) view.showVolume(level);
+        });
+    }
+
+    private void onSkip(int action) {
+        main.post(() -> {
+            if (!showsFeedback()) return;
+            view.showSkip(action);
+            main.removeCallbacks(skipTick);
+            main.postDelayed(skipTick, SKIP_DELAY_MS);
+        });
+    }
+
+    private boolean showsFeedback() {
+        return view != null && presentation.isShowing() && ignition.state() > 0
+                && CardSettings.feedback(this) && page.isNavigation();
+    }
 
     @Override
     public void onCreate() {
         super.onCreate();
-        if (!CardSettings.isEnabled(this)) {
-            // Disabled in settings: do not read sources or show the card, even if Android restarted the service.
-            IgnitionReader.append(System.currentTimeMillis() + " service skipped, card disabled");
-            stopSelf();
-            return;
-        }
         IgnitionReader.append(System.currentTimeMillis() + " service created");
-        ignition = new IgnitionReader(this);
+        startup = new StartupControl(this);
+        ignition = new IgnitionReader(this, () -> main.post(this::reconcile));
+        page = new ClusterPageReader(this, this::reconcile);
         songs = new SongReader(this);
         navigation = new NavReader(this, card -> main.post(() -> {
             // A result already on its way when the card was hidden must not come back later.
@@ -66,13 +92,14 @@ public final class CardService extends Service {
         readerThread.start();
         reader = new Handler(readerThread.getLooper());
         ignition.start();
-        songs.start();
+        WifiTest.restoreIfAbandoned(this);
         main.post(tick);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (!CardSettings.isEnabled(this)) {
+        reconcile();
+        if (!CardSettings.needsService(this)) {
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -81,14 +108,15 @@ public final class CardService extends Service {
 
     @Override
     public void onDestroy() {
-        if (readerThread == null) {
-            super.onDestroy();
-            return;
-        }
+        destroyed = true;
         main.removeCallbacksAndMessages(null);
+        startup.wireless(false);
+        startup.feedback(false, false, false);
+        page.stop();
         hide();
         ignition.stop();
         songs.stop();
+        if (buttons != null) buttons.stop();
         readerThread.quit();
         IgnitionReader.append(System.currentTimeMillis() + " service destroyed");
         super.onDestroy();
@@ -101,21 +129,53 @@ public final class CardService extends Service {
 
     /** Reads the sources on the reader thread, then applies the result on the main thread. */
     private void refresh() {
+        reading = true;
         reader.post(() -> {
             SongReader.Song read = songs.read();
-            main.post(() -> apply(read));
+            main.post(() -> {
+                reading = false;
+                if (presentation == null) return;
+                track = read;
+                render();
+            });
         });
     }
 
-    private void apply(SongReader.Song read) {
-        track = read;
-        boolean on = ignition.state() > 0;
-        if (on && presentation == null) show();
-        if (!on && presentation != null) {
+    // Do not wait for the vendor song reader. During CarPlay restarts its binder can block.
+    private void reconcile() {
+        if (destroyed) return;
+        int state = ignition.state();
+        boolean card = CardSettings.isEnabled(this);
+        boolean wireless = CardSettings.wireless(this);
+        startup.wireless(wireless && state > 0 && !WifiTest.isRunning(this));
+        if (state == 0) MainActivity.closeIfOpen();
+        if (!card || state <= 0) {
+            startup.feedback(card && CardSettings.feedback(this), false, false);
+            page.stop();
             hide();
-            MainActivity.closeIfOpen(); // see MainActivity.onPause
+            if (buttons != null) {
+                buttons.stop();
+                buttons = null;
+                songs.stop();
+                track = null;
+            }
+            if (!card && !wireless) stopSelf();
+            return;
         }
-        render();
+        if (buttons == null) {
+            buttons = new ButtonRecorder(this::onVolume, this::onSkip);
+            buttons.start();
+            songs.start();
+            page.start();
+        }
+        if (presentation != null && !presentation.isShowing()) hide();
+        if (presentation == null) show();
+        if (view != null) {
+            // The view includes the opaque page cover. Yield it during interruptions and page changes.
+            view.setVisibility(page.isNavigation() ? android.view.View.VISIBLE : android.view.View.INVISIBLE);
+        }
+        startup.feedback(CardSettings.feedback(this), view != null && buttons.isListening()
+                && page.hasStatusConnection(), page.isClear());
     }
 
     private void render() {

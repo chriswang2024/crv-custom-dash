@@ -10,9 +10,13 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.os.SystemClock;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.View;
+
+import java.io.File;
+import java.util.ArrayDeque;
 
 /**
  * The cluster card: artwork, metadata and progress, drawn on an 800 x 480 logical canvas. With a
@@ -22,7 +26,7 @@ final class ClusterView extends View {
     static final String NO_SONG = "No Media Playing";
 
     // Optional font of your own, added at build time from local/assets (see build.ps1). It is not in the repository.
-    private static final String PERSONAL_FONT_ASSET = "fonts/personal.otf";
+    static final String PERSONAL_FONT_ASSET = "fonts/personal.otf";
     // The font the project ships with.
     private static final String DEFAULT_FONT_ASSET = "fonts/Inter-Bold.ttf";
     // Loaded once, the first time it is needed, and shared by the whole app.
@@ -75,6 +79,14 @@ final class ClusterView extends View {
     private static final float TITLE_PITCH = 1.12f;
     // The least space between the title's descenders and the capitals of the line below.
     private static final float TITLE_CLEARANCE = 5;
+    // The part of the card that moves when the song changes. The progress row is drawn over it and stays put.
+    private static final RectF SONG_AREA = new RectF(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM);
+    private static final float SLIDE = 40;
+    // New artwork takes a few seconds after the song changes. Its place is kept this long so the text does not jump.
+    private static final long ART_WAIT_MS = 7000;
+    // How long the source may report nothing before the card says so.
+    private static final long EMPTY_WAIT_MS = 1500;
+    static final int EMPTY_ART = 0xff1b232c;
     private final Paint background = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint artPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -94,6 +106,15 @@ final class ClusterView extends View {
     // Decided once in setData() so the layout cannot change between setData() and onDraw().
     private boolean showArt;
     private final SplitCard splitCard;
+    private final VolumeRow volume;
+    private final SkipMotion skip;
+    private SongReader.Song shownSong;
+    private boolean started;
+    private long emptySince;
+    // Titles of the songs before this one, the latest last.
+    private final ArrayDeque<String> earlierTitles = new ArrayDeque<>();
+    // When to stop keeping the artwork's place, or 0 when it is not being kept.
+    private long artWaitEnds;
     private boolean showSplit;
 
     ClusterView(Context context) {
@@ -119,17 +140,54 @@ final class ClusterView extends View {
         progressTrackPaint.setColor(0xff455361);
         progressPaint.setColor(0xffe8eef4);
         splitCard = new SplitCard(face);
+        volume = new VolumeRow(this, face);
+        skip = new SkipMotion(this);
+    }
+
+    void showVolume(int value) {
+        volume.show(value);
+    }
+
+    /** Takes a SkipFeedback action. */
+    void showSkip(int action) {
+        if (action == SkipFeedback.HELD) {
+            skip.release();
+        } else if (shownSong != null) {
+            volume.cancel();
+            skip.press(action, durationSeconds > 0 ? (float) positionSeconds / durationSeconds : 0);
+        }
+    }
+
+    /** Whether a skip is still waiting for its new song. */
+    boolean isSkipping() {
+        return skip.waiting();
     }
 
     /**
-     * The app's typeface: the personal font if the build has one, else Inter Bold, else the system bold
-     * sans-serif.
+     * The app's typeface: the personal font if the build has one or an earlier build left one, else Inter Bold,
+     * else the system bold sans-serif.
      */
     static Typeface typeface(Context context) {
         if (appTypeface == null) appTypeface = load(context, PERSONAL_FONT_ASSET);
+        if (appTypeface == null) appTypeface = loadKept(context);
         if (appTypeface == null) appTypeface = load(context, DEFAULT_FONT_ASSET);
         if (appTypeface == null) appTypeface = Typeface.create("sans-serif", Typeface.BOLD);
         return appTypeface;
+    }
+
+    /** Where Updater keeps the personal font, which the public releases do not contain. */
+    static File keptFont(Context context) {
+        return new File(context.getFilesDir(), "personal.otf");
+    }
+
+    private static Typeface loadKept(Context context) {
+        File font = keptFont(context);
+        if (!font.isFile()) return null;
+        try {
+            return Typeface.createFromFile(font);
+        } catch (RuntimeException error) {
+            return null;
+        }
     }
 
     private static Typeface load(Context context, String asset) {
@@ -142,6 +200,60 @@ final class ClusterView extends View {
 
     /** A null navigation card shows the single music card. */
     void setData(SongReader.Song song, NavCard nav) {
+        long now = SystemClock.uptimeMillis();
+        boolean pressed = skip.expectsSong();
+        // The source can report nothing for a moment between two songs.
+        if (song == null && shownSong != null) {
+            if (emptySince == 0) emptySince = now;
+            if (pressed || now - emptySince < EMPTY_WAIT_MS) song = shownSong;
+        } else {
+            emptySince = 0;
+        }
+        // Only a new title counts as a new song. The artist and album may follow it a moment later.
+        boolean newSong = song != null && shownSong != null && !TextUtils.equals(song.title, shownSong.title);
+        boolean changed = !sameSong(song, shownSong);
+        boolean hasArtwork = song != null && song.artwork != null && !song.artwork.isRecycled();
+        boolean artWaitOver = !changed && artWaitEnds != 0 && (hasArtwork || now >= artWaitEnds);
+        boolean animate = started && (changed || artWaitOver) && showSplit == (nav != null)
+                && skip.captureBefore(showSplit ? SplitCard.SONG_AREA : SONG_AREA, this::drawSong);
+        if (changed) artWaitEnds = song != null && showArt && !hasArtwork ? now + ART_WAIT_MS : 0;
+        else if (artWaitOver) artWaitEnds = 0;
+        int slide = newSong ? slideDirection(song.title, pressed) : 0;
+        if (newSong && pressed) skip.answer();
+        // Previous restarts the song first, unless it has only just begun.
+        if (!changed && pressed && skip.direction() == SkipFeedback.PREVIOUS
+                && song.positionSeconds >= 0 && song.positionSeconds < positionSeconds) skip.release();
+        shownSong = song;
+        started = true;
+        apply(song, nav);
+        if (animate) {
+            skip.start(this::drawSong, slide, showSplit ? SplitCard.SLIDE : SLIDE, !changed && hasArtwork);
+        }
+    }
+
+    /**
+     * Which way the songs move. A wheel press says so. Otherwise returning to the song before this one, for
+     * example with the phone's back button, counts as going back and anything else as moving on.
+     */
+    private int slideDirection(String title, boolean pressed) {
+        boolean returning = title.equals(earlierTitles.peekLast());
+        boolean back = pressed ? skip.direction() == SkipFeedback.PREVIOUS : returning;
+        if (!back) {
+            earlierTitles.addLast(shownSong.title);
+            if (earlierTitles.size() > 20) earlierTitles.removeFirst();
+        } else if (returning) {
+            earlierTitles.removeLast();
+        }
+        return back ? SkipFeedback.PREVIOUS : SkipFeedback.NEXT;
+    }
+
+    private static boolean sameSong(SongReader.Song a, SongReader.Song b) {
+        if (a == null || b == null) return a == b;
+        return TextUtils.equals(a.title, b.title) && TextUtils.equals(a.artist, b.artist)
+                && TextUtils.equals(a.album, b.album);
+    }
+
+    private void apply(SongReader.Song song, NavCard nav) {
         Bitmap nextArtwork = song == null || song.artwork == null || song.artwork.isRecycled()
                 ? null : song.artwork;
         if (nextArtwork != artwork) {
@@ -150,7 +262,7 @@ final class ClusterView extends View {
         }
         positionSeconds = song == null ? -1 : song.positionSeconds;
         durationSeconds = song == null ? -1 : song.durationSeconds;
-        showArt = artwork != null;
+        showArt = artwork != null || artWaitEnds != 0;
         float textWidth = showArt ? TEXT_WIDTH_WITH_ART : TEXT_WIDTH;
         String title = song == null ? NO_SONG : clean(song.title);
         if (title.isEmpty()) title = NO_SONG;
@@ -172,7 +284,7 @@ final class ClusterView extends View {
         artist = truncate(song == null ? "" : clean(song.artist), artistPaint, textWidth);
         album = truncate(song == null ? "" : clean(song.album), albumPaint, textWidth);
         showSplit = nav != null;
-        if (showSplit) splitCard.setData(song, nav);
+        if (showSplit) splitCard.setData(song, nav, showArt);
         invalidate();
     }
 
@@ -226,11 +338,22 @@ final class ClusterView extends View {
         canvas.drawRect(PAGE_COVER, background);
         canvas.translate(0, CARD_DROP);
         if (showSplit) {
-            splitCard.draw(canvas);
+            splitCard.draw(canvas, volume, skip);
             canvas.restore();
             return;
         }
         canvas.drawRoundRect(new RectF(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM), 22, 22, background);
+        if (!skip.drawSong(canvas)) drawSong(canvas);
+        drawProgress(canvas);
+        canvas.restore();
+    }
+
+    /** The artwork, title, artist and album, in whichever layout is showing. */
+    private void drawSong(Canvas canvas) {
+        if (showSplit) {
+            splitCard.drawSong(canvas);
+            return;
+        }
         boolean hasArt = showArt;
         // The recycled check only prevents drawing a dead bitmap. The layout still follows showArt.
         if (hasArt && artwork != null && !artwork.isRecycled() && artShader != null) {
@@ -239,6 +362,11 @@ final class ClusterView extends View {
             canvas.drawRoundRect(new RectF(ART_LEFT, ART_TOP, ART_RIGHT, ART_TOP + ART_SIZE),
                     ART_RADIUS, ART_RADIUS, artPaint);
             artPaint.setShader(null);
+        } else if (hasArt) {
+            artPaint.setColor(EMPTY_ART);
+            canvas.drawRoundRect(new RectF(ART_LEFT, ART_TOP, ART_RIGHT, ART_TOP + ART_SIZE),
+                    ART_RADIUS, ART_RADIUS, artPaint);
+            artPaint.setColor(Color.BLACK);
         }
         float textCenter = hasArt ? TEXT_CENTER_WITH_ART : CENTER_X;
         // A missing artist or album lets the lines above move down, so there is no hole above the progress bar.
@@ -261,6 +389,13 @@ final class ClusterView extends View {
                 below - size * DESCENT - TITLE_CLEARANCE);
         canvas.drawText(firstLine, textCenter, titleBaseline - pitch, titlePaint);
         if (!secondLine.isEmpty()) canvas.drawText(secondLine, textCenter, titleBaseline, titlePaint);
+    }
+
+    private void drawProgress(Canvas canvas) {
+        boolean hasArt = showArt;
+        int alpha = volume.draw(canvas, hasArt ? COLUMN_LEFT_WITH_ART : TIME_LEFT_NO_ART,
+                hasArt ? COLUMN_RIGHT_WITH_ART : TIME_RIGHT_NO_ART, 143.5f, hasArt ? 40 : 66);
+        if (alpha == 0) return;
         // Progress sits directly under the album name. With artwork, the times sit at the ends of the
         // text column and the bar fills the space between them on the same line.
         String positionText = formatTime(positionSeconds);
@@ -275,6 +410,12 @@ final class ClusterView extends View {
             barLeft = timeLeft + timePaint.measureText(positionText) + TIME_GAP;
             barRight = timeRight - timePaint.measureText(durationText) - TIME_GAP;
         }
+        alpha = alpha * skip.drawRow(canvas, positionText, durationText, timeLeft, timeRight, barLeft, barRight,
+                141, 146, 151, timePaint) / 255;
+        if (alpha == 0) return;
+        timePaint.setAlpha(alpha);
+        progressTrackPaint.setAlpha(alpha);
+        progressPaint.setAlpha(alpha);
         timePaint.setTextAlign(Paint.Align.LEFT);
         canvas.drawText(positionText, timeLeft, 151, timePaint);
         timePaint.setTextAlign(Paint.Align.RIGHT);
@@ -286,6 +427,5 @@ final class ClusterView extends View {
             canvas.drawRoundRect(new RectF(barLeft, 141,
                     barLeft + (barRight - barLeft) * progress, 146), 2.5f, 2.5f, progressPaint);
         }
-        canvas.restore();
     }
 }

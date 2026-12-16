@@ -25,8 +25,11 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+
+import java.io.IOException;
 
 public final class MainActivity extends Activity {
     private static final long PREVIEW_MS = 20_000;
@@ -46,6 +49,18 @@ public final class MainActivity extends Activity {
     private TextView artistText;
     private TextView albumText;
     private TextView status;
+    private TextView wirelessStatus;
+    private TextView feedbackStatus;
+    private Switch wirelessSwitch;
+    private Button wifiTestButton;
+    private Button updateButton;
+    private TextView updateStatus;
+    private final Runnable followSettings = new Runnable() {
+        @Override public void run() {
+            refreshSettings();
+            main.postDelayed(this, POLL_MS);
+        }
+    };
     private Button previewButton;
     private Button demoButton;
     private Presentation preview;
@@ -65,34 +80,40 @@ public final class MainActivity extends Activity {
         readerThread.start();
         reader = new Handler(readerThread.getLooper());
         // The background card runs on its own, so the car's ignition state can show it without this screen.
-        if (CardSettings.isEnabled(this)) startService(new Intent(this, CardService.class));
+        if (CardSettings.needsService(this)) startService(new Intent(this, CardService.class));
 
+        ScrollView scroll = new ScrollView(this);
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
         screen.setPadding(dp(24), dp(20), dp(24), dp(20));
-        TextView instructions = new TextView(this);
-        instructions.setText("While parked, select the Navigation page in the driver cluster.");
-        instructions.setTextSize(17);
-        screen.addView(instructions);
+        scroll.addView(screen);
 
-        Switch cardSwitch = new Switch(this);
-        cardSwitch.setText("Show card when the car starts");
-        cardSwitch.setChecked(CardSettings.isEnabled(this));
+        wirelessSwitch = addSwitch(screen, "Wireless CarPlay", CardSettings.wireless(this));
+        wirelessStatus = addHint(screen);
+        wirelessSwitch.setOnCheckedChangeListener((button, checked) -> {
+            if (checked) WifiTest.password(this);
+            CardSettings.setWireless(this, checked);
+            settingsChanged();
+        });
+
+        Switch cardSwitch = addSwitch(screen, "Show card when the car starts", CardSettings.isEnabled(this));
+        Switch feedback = addSwitch(screen, "Show track and volume changes on the card", CardSettings.feedback(this));
+        feedbackStatus = addHint(screen);
+        feedback.setEnabled(cardSwitch.isChecked() && StartupControl.hasFeedback());
+        feedback.setOnCheckedChangeListener((button, checked) -> {
+            CardSettings.setFeedback(this, checked);
+            settingsChanged();
+        });
+
         cardSwitch.setOnCheckedChangeListener((button, checked) -> {
             CardSettings.setEnabled(this, checked);
-            Intent card = new Intent(this, CardService.class);
-            if (checked) {
-                startService(card);
-                status.setText("The card is on. It will show while the car is on and start with the car.");
-            } else {
-                stopService(card);
-                status.setText("The card is off. It will not show or start with the car.");
-            }
+            feedback.setEnabled(checked && StartupControl.hasFeedback());
+            settingsChanged();
         });
-        screen.addView(cardSwitch);
 
         songText = new TextView(this);
         songText.setTextSize(30);
+        songText.setSingleLine();
         songText.setPadding(0, dp(16), 0, 0);
         screen.addView(songText);
 
@@ -131,17 +152,161 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         screen.addView(previewButtons);
 
+        Button skipFailedButton = new Button(this);
+        skipFailedButton.setText("Skip didn't work");
+        skipFailedButton.setOnClickListener(view -> {
+            ButtonRecorder.markFailure();
+            status.setText("Noted in the button log.");
+        });
+        wifiTestButton = new Button(this);
+        wifiTestButton.setText("Wi-Fi test");
+        wifiTestButton.setOnClickListener(view -> showWifiTest(scroll));
+
+        updateButton = new Button(this);
+        updateButton.setText("Update");
+        updateButton.setOnClickListener(view -> {
+            Updater.start(this);
+            refreshSettings();
+        });
+
+        LinearLayout testButtons = new LinearLayout(this);
+        testButtons.setOrientation(LinearLayout.HORIZONTAL);
+        testButtons.addView(skipFailedButton, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        testButtons.addView(wifiTestButton, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        testButtons.addView(updateButton, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        screen.addView(testButtons);
+        updateStatus = addHint(screen);
+
         status = new TextView(this);
         status.setTextSize(16);
         screen.addView(status);
         useFont(screen, ClusterView.typeface(this));
-        setContentView(screen);
+        setContentView(scroll);
         updateData(null);
+        // The install script opens the screen this way. The result is at the bottom.
+        if (getIntent().getBooleanExtra("updated", false)) {
+            main.postDelayed(() -> scroll.smoothScrollTo(0, screen.getHeight()), 500);
+        }
+    }
+
+    private Switch addSwitch(LinearLayout screen, String title, boolean checked) {
+        Switch control = new Switch(this);
+        control.setText(title);
+        control.setChecked(checked);
+        control.setTextSize(20);
+        control.setMinHeight(dp(48));
+        screen.addView(control);
+        return control;
+    }
+
+    private TextView addHint(LinearLayout screen) {
+        TextView hint = new TextView(this);
+        hint.setTextSize(16);
+        hint.setPadding(0, 0, 0, dp(8));
+        screen.addView(hint);
+        return hint;
+    }
+
+    private void settingsChanged() {
+        // Send the final off transition too, so a running supervisor can release its resources.
+        startService(new Intent(this, CardService.class));
+        refreshSettings();
+    }
+
+    private void refreshSettings() {
+        boolean wireless = CardSettings.wireless(this);
+        String state = StartupControl.wirelessState();
+        boolean testing = WifiTest.isRunning(this);
+        wirelessSwitch.setEnabled(wireless || (StartupControl.hasWireless() && !testing));
+        wifiTestButton.setEnabled(!wireless && !StartupControl.wirelessBusy());
+        if (!StartupControl.hasWireless()) wirelessStatus.setText("Wireless components unavailable. Use USB.");
+        else if (testing) wirelessStatus.setText("Waiting for the Wi-Fi test to finish.");
+        else if ("stopping".equals(state)) wirelessStatus.setText("Restoring USB CarPlay…");
+        else if (!wireless) wirelessStatus.setText("USB only. Enable wireless while parked with your paired iPhone unplugged.");
+        else if ("connected".equals(state)) wirelessStatus.setText("Connected wirelessly. Switch off to use USB.");
+        else if ("failed".equals(state)) wirelessStatus.setText("Could not restore CarPlay. Switch off and check the receiver.");
+        else if ("wired".equals(state)) wirelessStatus.setText("Using USB mode. Wireless will try again next start.");
+        else wirelessStatus.setText("Trying wireless. Connect USB for wired CarPlay.");
+
+        updateStatus.setText(Updater.status(this));
+        // Installing closes the app, which would interrupt these.
+        updateButton.setEnabled(!Updater.isBusy() && !testing && !StartupControl.wirelessBusy());
+
+        if (!CardSettings.isEnabled(this)) feedbackStatus.setText("Card off. Honda shows track and volume changes.");
+        else if (!StartupControl.hasFeedback() || !CardSettings.feedback(this))
+            feedbackStatus.setText("Select Navigation on the cluster for music. Honda shows popups.");
+        else if (StartupControl.feedbackActive()) feedbackStatus.setText("Custom controls active on the Navigation page.");
+        else feedbackStatus.setText("While parked, select Navigation and leave the buttons idle for a few seconds.");
+    }
+
+    /** A screen of its own for the access point test, with its instructions and progress. */
+    private void showWifiTest(View mainScreen) {
+        LinearLayout test = new LinearLayout(this);
+        test.setOrientation(LinearLayout.VERTICAL);
+        test.setPadding(dp(24), dp(16), dp(24), dp(16));
+
+        TextView steps = new TextView(this);
+        steps.setTextSize(18);
+        steps.setText("The car leaves your hotspot and makes its own network for up to 3 minutes. "
+                + "After tapping Start, on your iPhone open Settings, Wi-Fi and join:\n\n"
+                + "Network:   " + WifiTest.SSID + "\n"
+                + "Password:   " + WifiTest.password(this) + "\n\n"
+                + "Wi-Fi then goes back to normal by itself.");
+        test.addView(steps);
+
+        TextView progress = new TextView(this);
+        progress.setTextSize(20);
+        progress.setPadding(0, dp(10), 0, dp(10));
+        progress.setText(WifiTest.status(this));
+        test.addView(progress);
+
+        Button start = new Button(this);
+        start.setText("Start");
+        start.setOnClickListener(view -> {
+            try {
+                WifiTest.start(this);
+                start.setEnabled(false);
+                progress.setText("Starting...");
+            } catch (IOException error) {
+                progress.setText("Could not start the test: " + error.getMessage());
+            }
+        });
+        Button back = new Button(this);
+        back.setText("Back");
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.addView(start, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        buttons.addView(back, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        test.addView(buttons);
+
+        Runnable follow = new Runnable() {
+            @Override public void run() {
+                String line = WifiTest.status(MainActivity.this);
+                if (!line.isEmpty()) progress.setText(line);
+                start.setEnabled(!WifiTest.isRunning(MainActivity.this));
+                main.postDelayed(this, POLL_MS);
+            }
+        };
+        back.setOnClickListener(view -> {
+            main.removeCallbacks(follow);
+            setContentView(mainScreen);
+        });
+        useFont(test, ClusterView.typeface(this));
+        setContentView(test);
+        // Left a moment before the first read, so a new test's "Starting..." is not replaced by an old result.
+        main.postDelayed(follow, POLL_MS * 2);
     }
 
     @Override
     protected void onStart() {
         super.onStart();
+        main.post(followSettings);
         songs.start();
         poll(++readingSession);
     }
@@ -149,6 +314,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStop() {
         ++readingSession;
+        main.removeCallbacks(followSettings);
         reader.removeCallbacksAndMessages(null);
         closePreview("");
         songs.stop();

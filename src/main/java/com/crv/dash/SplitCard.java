@@ -30,15 +30,19 @@ final class SplitCard {
     private static final float NAV_LEFT = 122;
     private static final float NAV_RIGHT = 344;
     private static final float NAV_WIDTH = NAV_RIGHT - NAV_LEFT;
+    private static final float NAV_BOTTOM = PANEL_BOTTOM - 10;
     // With a distance: arrow and distance on top, street below.
     private static final float ICON_TOP = 46;
     private static final float ICON_SIZE = 58;
-    private static final float DISTANCE_LEFT = NAV_LEFT + ICON_SIZE + 12;
     private static final float STREET_TOP = 122;
+    // Wrapped instructions and the next turn can share the available height with a smaller header.
+    private static final float TALL_ICON_TOP = 40;
+    private static final float TALL_ICON_SIZE = 46;
+    private static final float TALL_STREET_TOP = 92;
     // Words only ("Proceed to the route"): arrow on the left, words beside it.
     private static final float WORDS_ICON_SIZE = 52;
     private static final float WORDS_CENTER = 108;
-    private static final float LINE_PITCH = 32;
+    private static final float LINE_GAP = 5;
     // Scale from CarPlay's pixels to the card. The multi-view distance is drawn smaller by CarPlay.
     private static final float TEXT_SCALE = 0.85f;
     private static final float FULL_DISTANCE_SCALE = 1.0f;
@@ -49,8 +53,13 @@ final class SplitCard {
     static final float MUSIC_RIGHT = 600;
     private static final float ART_TOP = 62;
     private static final float ART_SIZE = 68;
-    private static final float ART_RADIUS = ART_SIZE * ClusterView.ART_CORNER;
+    // Rounder than the single card's artwork, as on CarPlay's multi-view screen (about 15 px on a 139 px cover).
+    private static final float ART_CORNER = 0.11f;
+    private static final float ART_RADIUS = ART_SIZE * ART_CORNER;
     private static final float TEXT_LEFT_WITH_ART = MUSIC_LEFT + ART_SIZE + 10;
+    // The part that moves when the song changes. The slide is short, to stay clear of the directions.
+    static final RectF SONG_AREA = new RectF(MUSIC_LEFT, 56, MUSIC_RIGHT + 2, 138);
+    static final float SLIDE = 22;
     private static final float TIME_BASELINE = 150;
     private static final float BAR_TOP = 142;
     private static final float BAR_BOTTOM = 147;
@@ -70,6 +79,7 @@ final class SplitCard {
 
     private final Paint background = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint navPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint nextTurnRule = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint artPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint artistPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -82,11 +92,14 @@ final class SplitCard {
     private String artist = "";
     private Bitmap artwork;
     private BitmapShader artShader;
+    // Also true while an empty square keeps the place of artwork that has not arrived.
+    private boolean showArt;
     private int positionSeconds = -1;
     private int durationSeconds = -1;
 
     SplitCard(Typeface face) {
         background.setColor(0xff000000);
+        nextTurnRule.setColor(0xff455361);
         text(titlePaint, face, 0xffffffff, TITLE_MIN);
         text(artistPaint, face, 0xffc0c8d0, 15);
         text(timePaint, face, 0xffc5d1dc, 13);
@@ -100,8 +113,9 @@ final class SplitCard {
         paint.setTypeface(face);
     }
 
-    void setData(SongReader.Song song, NavCard card) {
+    void setData(SongReader.Song song, NavCard card, boolean artSpace) {
         nav = card;
+        showArt = artSpace;
         Bitmap next = song == null || song.artwork == null || song.artwork.isRecycled() ? null : song.artwork;
         if (next != artwork) {
             artwork = next;
@@ -142,43 +156,84 @@ final class SplitCard {
     }
 
     private float textLeft() {
-        return artwork == null ? MUSIC_LEFT : TEXT_LEFT_WITH_ART;
+        return showArt ? TEXT_LEFT_WITH_ART : MUSIC_LEFT;
     }
 
-    void draw(Canvas canvas) {
+    void draw(Canvas canvas, VolumeRow volume, SkipMotion skip) {
         if (nav == null) return;
         canvas.drawRoundRect(new RectF(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM), RADIUS, RADIUS,
                 background);
         drawNavigation(canvas);
-        drawMusic(canvas);
+        if (!skip.drawSong(canvas)) drawSong(canvas);
+        drawProgress(canvas, volume, skip);
     }
 
     private void drawNavigation(Canvas canvas) {
-        int count = Math.min(nav.lines.length, nav.headline != null ? 2 : 3);
-        float widest = 1;
-        for (int i = 0; i < count; i++) widest = Math.max(widest, nav.lines[i].getWidth());
+        int count = nav.lines.length;
+        float bottom = NAV_BOTTOM;
+        if (nav.nextTurn != null) {
+            float scale = Math.min(0.82f, Math.min(NAV_WIDTH / nav.nextTurn.getWidth(),
+                    32f / nav.nextTurn.getHeight()));
+            float top = bottom - nav.nextTurn.getHeight() * scale;
+            canvas.drawRoundRect(new RectF(NAV_LEFT, top - 5, NAV_RIGHT, top - 4), 0.5f, 0.5f, nextTurnRule);
+            navPaint.setAlpha(210);
+            draw(canvas, nav.nextTurn, NAV_LEFT, top, scale);
+            navPaint.setAlpha(255);
+            bottom = top - 9;
+        }
 
-        if (nav.headline != null) {
-            drawFitted(canvas, nav.icon, NAV_LEFT, ICON_TOP, ICON_SIZE);
+        if (nav.lanes != null) {
+            float top = TALL_ICON_TOP;
+            float laneHeight = count > 1 ? 28 : 33;
+            float scale = Math.min(NAV_WIDTH / nav.lanes.getWidth(), laneHeight / nav.lanes.getHeight());
+            draw(canvas, nav.lanes, NAV_LEFT, top, scale);
+            top += nav.lanes.getHeight() * scale + 5;
+            float distance = Math.min(NAV_WIDTH / nav.headline.getWidth(), 26f / nav.headline.getHeight());
+            draw(canvas, nav.headline, NAV_LEFT, top, distance);
+            drawLines(canvas, NAV_LEFT, top + nav.headline.getHeight() * distance + 6, bottom, false);
+        } else if (nav.headline != null) {
+            boolean compact = count > 2 || (nav.nextTurn != null && count > 1);
+            float iconTop = compact ? TALL_ICON_TOP : ICON_TOP;
+            float iconSize = compact ? TALL_ICON_SIZE : ICON_SIZE;
+            float streetTop = compact ? TALL_STREET_TOP : STREET_TOP;
+            float distanceLeft = NAV_LEFT + iconSize + 12;
+            drawFitted(canvas, nav.icon, NAV_LEFT, iconTop, iconSize);
             float scale = nav.multiView ? MULTI_DISTANCE_SCALE : FULL_DISTANCE_SCALE;
-            scale = Math.min(scale, (NAV_RIGHT - DISTANCE_LEFT) / nav.headline.getWidth());
-            float top = ICON_TOP + (ICON_SIZE - nav.headline.getHeight() * scale) / 2;
-            draw(canvas, nav.headline, DISTANCE_LEFT, top, scale);
-            float street = Math.min(TEXT_SCALE, NAV_WIDTH / widest);
-            for (int i = 0; i < count; i++) {
-                draw(canvas, nav.lines[i], NAV_LEFT, STREET_TOP + i * LINE_PITCH, street);
+            scale = Math.min(scale, (NAV_RIGHT - distanceLeft) / nav.headline.getWidth());
+            scale = Math.min(scale, iconSize / nav.headline.getHeight());
+            float top = iconTop + (iconSize - nav.headline.getHeight() * scale) / 2;
+            draw(canvas, nav.headline, distanceLeft, top, scale);
+            drawLines(canvas, NAV_LEFT, streetTop, bottom, false);
+        } else {
+            float left = NAV_LEFT;
+            if (nav.icon != null) {
+                drawFitted(canvas, nav.icon, NAV_LEFT, WORDS_CENTER - WORDS_ICON_SIZE / 2, WORDS_ICON_SIZE);
+                left += WORDS_ICON_SIZE + 10;
             }
-            return;
+            drawLines(canvas, left, ICON_TOP, bottom, true);
         }
+    }
 
-        float left = NAV_LEFT;
-        if (nav.icon != null) {
-            drawFitted(canvas, nav.icon, NAV_LEFT, WORDS_CENTER - WORDS_ICON_SIZE / 2, WORDS_ICON_SIZE);
-            left = NAV_LEFT + WORDS_ICON_SIZE + 10;
+    /** Fit all wrapped rows, including a standalone route shield, inside the navigation column. */
+    private void drawLines(Canvas canvas, float left, float top, float bottom, boolean centered) {
+        if (nav.lines.length == 0) return;
+        float widest = 1;
+        float totalHeight = 0;
+        for (Bitmap line : nav.lines) {
+            widest = Math.max(widest, line.getWidth());
+            totalHeight += line.getHeight();
         }
-        float scale = Math.min(TEXT_SCALE, (NAV_RIGHT - left) / widest);
-        float top = WORDS_CENTER - (count * LINE_PITCH - 6) / 2;
-        for (int i = 0; i < count; i++) draw(canvas, nav.lines[i], left, top + i * LINE_PITCH, scale);
+        float gaps = (nav.lines.length - 1) * LINE_GAP;
+        float scale = Math.min(TEXT_SCALE,
+                Math.min((NAV_RIGHT - left) / widest, (bottom - top - gaps) / totalHeight));
+        if (centered) {
+            float center = Math.min(WORDS_CENTER, (top + bottom) / 2);
+            top = Math.max(top, center - (totalHeight * scale + gaps) / 2);
+        }
+        for (Bitmap line : nav.lines) {
+            draw(canvas, line, left, top, scale);
+            top += line.getHeight() * scale + LINE_GAP;
+        }
     }
 
     /** Draws a picture as large as fits a square box, centered in it. */
@@ -194,12 +249,17 @@ final class SplitCard {
                 left + bitmap.getWidth() * scale, top + bitmap.getHeight() * scale), navPaint);
     }
 
-    private void drawMusic(Canvas canvas) {
+    void drawSong(Canvas canvas) {
         if (artwork != null && !artwork.isRecycled() && artShader != null) {
             artPaint.setShader(artShader);
             canvas.drawRoundRect(new RectF(MUSIC_LEFT, ART_TOP, MUSIC_LEFT + ART_SIZE, ART_TOP + ART_SIZE),
                     ART_RADIUS, ART_RADIUS, artPaint);
             artPaint.setShader(null);
+        } else if (showArt) {
+            artPaint.setColor(ClusterView.EMPTY_ART);
+            canvas.drawRoundRect(new RectF(MUSIC_LEFT, ART_TOP, MUSIC_LEFT + ART_SIZE, ART_TOP + ART_SIZE),
+                    ART_RADIUS, ART_RADIUS, artPaint);
+            artPaint.setColor(0xff000000);
         }
         float left = textLeft();
         float size = titlePaint.getTextSize();
@@ -210,11 +270,22 @@ final class SplitCard {
             canvas.drawText(title[1], left, baseline, titlePaint);
         }
         if (!artist.isEmpty()) canvas.drawText(artist, left, baseline + size * DESCENT + ARTIST_DROP, artistPaint);
+    }
 
+    private void drawProgress(Canvas canvas, VolumeRow volume, SkipMotion skip) {
+        int alpha = volume.draw(canvas, MUSIC_LEFT, MUSIC_RIGHT, (BAR_TOP + BAR_BOTTOM) / 2, 34);
+        if (alpha == 0) return;
         String position = formatTime(positionSeconds);
         String duration = formatTime(durationSeconds);
         float barLeft = MUSIC_LEFT + timePaint.measureText(position) + TIME_GAP;
         float barRight = MUSIC_RIGHT - timePaint.measureText(duration) - TIME_GAP;
+        alpha = alpha * skip.drawRow(canvas, position, duration, MUSIC_LEFT, MUSIC_RIGHT, barLeft, barRight,
+                BAR_TOP, BAR_BOTTOM, TIME_BASELINE, timePaint) / 255;
+        timePaint.setTextAlign(Paint.Align.LEFT);
+        if (alpha == 0) return;
+        timePaint.setAlpha(alpha);
+        trackPaint.setAlpha(alpha);
+        progressPaint.setAlpha(alpha);
         canvas.drawText(position, MUSIC_LEFT, TIME_BASELINE, timePaint);
         canvas.drawText(duration, MUSIC_RIGHT - timePaint.measureText(duration), TIME_BASELINE, timePaint);
         canvas.drawRoundRect(new RectF(barLeft, BAR_TOP, barRight, BAR_BOTTOM), 2.5f, 2.5f, trackPaint);

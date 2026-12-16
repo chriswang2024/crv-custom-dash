@@ -7,6 +7,9 @@ nav-screenshots-iphone/
 README-DEV.md
 .claude/
 
+# macOS folder settings
+.DS_Store
+
 # Safety nets, in case one of these ends up somewhere else
 *.apk
 *.jks

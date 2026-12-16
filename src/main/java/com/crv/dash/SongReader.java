@@ -150,6 +150,7 @@ final class SongReader {
         private boolean readFailureLogged;
         private String artTrack;
         private int artSource = -1;
+        private long trackChangedAt;
         private long nextArtworkAttempt;
         private Bitmap currentArtwork;
 
@@ -216,11 +217,13 @@ final class SongReader {
                 artSource = source;
                 artTrack = key;
                 currentArtwork = null;
-                // The artwork can arrive after the track change.
-                nextArtworkAttempt = now + 2000;
+                trackChangedAt = now;
+                // The artwork can arrive after the track change: over wireless CarPlay, 2 to 4 s later. The
+                // factory clears the previous track's artwork within about half a second.
+                nextArtworkAttempt = now + 1500;
             }
             if (artwork != null && currentArtwork == null && now >= nextArtworkAttempt) {
-                nextArtworkAttempt = now + 10000;
+                nextArtworkAttempt = now + (now - trackChangedAt < 20000 ? 1000 : 10000);
                 try {
                     Object image = artwork.invoke(remote, source, null);
                     if (image instanceof Bitmap) {
