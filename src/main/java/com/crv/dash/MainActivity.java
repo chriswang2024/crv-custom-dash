@@ -315,15 +315,18 @@ public final class MainActivity extends Activity {
         String state = StartupControl.wirelessState();
         boolean testing = WifiTest.isRunning(this);
         wirelessRow.setEnabled(wireless || (StartupControl.hasWireless() && !testing));
-        String wirelessHint;
-        if (!StartupControl.hasWireless()) wirelessHint = "Wireless components unavailable. Use USB.";
-        else if (testing) wirelessHint = "Waiting for the Wi-Fi test to finish.";
-        else if ("stopping".equals(state)) wirelessHint = "Restoring USB CarPlay…";
-        else if (!wireless) wirelessHint = "USB only. Enable wireless while parked with your paired iPhone unplugged.";
-        else if ("connected".equals(state)) wirelessHint = "Connected wirelessly. Switch off to use USB.";
-        else if ("failed".equals(state)) wirelessHint = "Could not restore CarPlay. Switch off and check the receiver.";
-        else if ("wired".equals(state)) wirelessHint = "Using USB mode. Wireless will try again next start.";
-        else wirelessHint = "Trying wireless. Connect USB for wired CarPlay.";
+        String wirelessStatus;
+        if (!StartupControl.hasWireless()) wirelessStatus = "Wireless components unavailable. CarPlay is USB only.";
+        else if (testing) wirelessStatus = "Waiting for the Wi-Fi test to finish.";
+        else if ("stopping".equals(state)) wirelessStatus = "Disabling Wireless CarPlay and restoring Wired CarPlay…";
+        else if (!wireless) wirelessStatus = "CarPlay is USB only. To enable Wireless, turn the switch on.";
+        else if ("connected".equals(state)) wirelessStatus = "Wireless CarPlay connected.";
+        else if ("failed".equals(state))
+            wirelessStatus = "Could not restore Wired CarPlay. Switch off and check the receiver.";
+        else if ("wired".equals(state)) wirelessStatus = "Wireless CarPlay could not start. Wired CarPlay is available.";
+        else wirelessStatus = "Enabling Wireless CarPlay…";
+        String wirelessHint = "EXPERIMENTAL: NOT WORKING YET. ONLY TURN ON IF YOU ARE ACTIVELY DEVELOPING AND TESTING. "
+                + "NOT READY FOR DAILY USE.\n" + wirelessStatus;
         wirelessRow.setHint(wirelessHint);
 
         updateText.setText(Updater.status(this));
