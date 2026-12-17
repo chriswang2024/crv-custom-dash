@@ -11,10 +11,10 @@ import android.view.WindowManager;
 
 /**
  * Replaces the factory climate and volume bar on the head unit's own screen with small bubbles at the bottom, so
- * that CarPlay's turn directions are never covered.
+ * that CarPlay's turn directions are visible.
  *
- * It only takes over while CarPlay is in front and the ignition is on. It also holds the bar back for
- * ClimateScreen, so that only one place ever switches it. On every other screen, and whenever anything here fails, the factory bar is left or put back as it was. Main thread only.
+ * It takes over while CarPlay is in front and the ignition is on. It also holds the bar back for ClimateScreen.
+ * On other screens, or if suppression fails, the factory bar resumes. Main thread only.
  */
 final class HeadUnitBubbles implements HeaderListener.Listener {
     private static final String TAG = "CrvBubbles";
@@ -61,12 +61,11 @@ final class HeadUnitBubbles implements HeaderListener.Listener {
     }
 
     private void refresh() {
-        boolean carPlay = wanted && !climateCovered && NavReader.carPlayInFront(context);
         if (climateCovered) {
             suppressing = false;
             detach();
             ban.hold(SystemClock.elapsedRealtime());
-        } else if (carPlay) {
+        } else if (wanted && NavReader.carPlayInFront(context)) {
             suppressing = true;
             ban.hold(SystemClock.elapsedRealtime());
         } else {

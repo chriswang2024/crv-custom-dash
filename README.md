@@ -46,8 +46,6 @@ Both climate features are experimental and off by default. Open Dashi and turn t
   </tr>
 </table>
 
-<sub>The bubbles were recorded on the head unit, with Dashi’s text re-typeset in Inter for this GIF. The climate screen uses simulated inputs.</sub>
-
 - **Climate and volume bubbles** replace the factory pop-up bar (that usually shows at the top) while CarPlay is on screen. Driver and passenger temperatures appear at the lower corners. Fan speed and volume appear in the center. The bubbles disappear after a few seconds.
 - **Climate screen** redraws the screen you open with Honda's climate controls. Touches go through to the factory controls, and the screen works with or without CarPlay. The seat displays show the last temperatures Dashi heard.
 
