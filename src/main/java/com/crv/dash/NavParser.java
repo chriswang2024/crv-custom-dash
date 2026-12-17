@@ -237,11 +237,11 @@ final class NavParser {
         long products = 0;
         int low = 255;
         int high = 0;
+        // The row and column of pixel i, carried forward as the loop goes. Dividing for every pixel was needless
+        // work, and this runs for every candidate position on every frame.
         int row = 0;
         int column = 0;
         for (int i = 0; i < label.pixels.length; i += step) {
-            column = i % label.width;
-            row = i / label.width;
             int value = window[origin + row * stride + column];
             int expected = label.pixels[i];
             count++;
@@ -252,6 +252,11 @@ final class NavParser {
             products += value * expected;
             if (value < low) low = value;
             if (value > high) high = value;
+            column += step;
+            while (column >= label.width) {
+                column -= label.width;
+                row++;
+            }
         }
         if (high - low < 50) return 0; // flat area, no text here
         double energy = squares - (double) sum * sum / count;

@@ -60,6 +60,11 @@ final class Ui {
         return view;
     }
 
+    /** Sets the words only when they change. A TextView asks for a new layout on every call, even for the same words. */
+    static void setTextIfChanged(TextView view, CharSequence words) {
+        if (!view.getText().toString().contentEquals(words)) view.setText(words);
+    }
+
     GradientDrawable surface(int fill, int edge, float radiusDp) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(fill);

@@ -351,7 +351,7 @@ public final class MainActivity extends Activity {
                 + "NOT READY FOR DAILY USE.\n" + wirelessStatus;
         wirelessRow.setHint(wirelessHint);
 
-        updateText.setText(Updater.status(this));
+        Ui.setTextIfChanged(updateText, Updater.status(this));
         // Installing closes the app, which would interrupt these.
         Ui.enable(updateButton, !Updater.isBusy() && !testing && !StartupControl.wirelessBusy());
 
@@ -387,18 +387,18 @@ public final class MainActivity extends Activity {
         int found = CardSettings.setupResult(this);
         if (SetupCheck.isRunning()) {
             setupIcon.setState(SetupCheck.RUNNING);
-            setupText.setText("Checking…");
+            Ui.setTextIfChanged(setupText, "Checking…");
         } else if (SetupCheck.hasResults()) {
             int problems = SetupCheck.problems();
             setupIcon.setState(problems == 0 ? SetupCheck.OK : SetupCheck.WARN);
-            setupText.setText(problems == 0 ? "All checks passed" : problems == 1 ? "One thing needs a look"
+            Ui.setTextIfChanged(setupText, problems == 0 ? "All checks passed" : problems == 1 ? "One thing needs a look"
                     : problems + " things need a look");
         } else if (found != 0) {
             setupIcon.setState(found == 1 ? SetupCheck.OK : SetupCheck.WARN);
-            setupText.setText(found == 1 ? "All checks passed" : "Needs attention");
+            Ui.setTextIfChanged(setupText, found == 1 ? "All checks passed" : "Needs attention");
         } else {
             setupIcon.setState(SetupCheck.PENDING);
-            setupText.setText("Not checked yet");
+            Ui.setTextIfChanged(setupText, "Not checked yet");
         }
     }
 
@@ -523,12 +523,12 @@ public final class MainActivity extends Activity {
 
     private void updateData(SongReader.Song track) {
         song = track;
-        songText.setText(track == null ? "Nothing playing" : track.title);
+        Ui.setTextIfChanged(songText, track == null ? "Nothing playing" : track.title);
         songText.setTextColor(track == null ? Ui.MUTED : Ui.TEXT);
-        artistText.setText(track == null ? "Play music over CarPlay." : track.artist == null ? "" : track.artist);
+        Ui.setTextIfChanged(artistText, track == null ? "Play music over CarPlay." : track.artist == null ? "" : track.artist);
         artistText.setTextColor(track == null ? Ui.DIM : Ui.TEXT);
         artistText.setTextSize(track == null ? 14 : 16);
-        albumText.setText(track == null || track.album == null ? "" : track.album);
+        Ui.setTextIfChanged(albumText, track == null || track.album == null ? "" : track.album);
         art.setArtwork(track == null ? null : track.artwork);
         if (panel != null) {
             panel.setData(demoPreview ? demoSong() : song, demoPreview ? demoNav() : null);

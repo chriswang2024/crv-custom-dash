@@ -175,7 +175,9 @@ final class ClimateScreen implements HeaderListener.Listener {
                 if (failures++ == 0) Log.w(TAG, "Could not read the climate screen", error);
                 if (failures >= 3) delay = FAILED_MS;
             }
-            if (mine == generation && reader != null) reader.postDelayed(this, delay);
+            // Read the field once. leave() clears it on the main thread, so a check followed by a separate use can fail.
+            Handler next = reader;
+            if (mine == generation && next != null) next.postDelayed(this, delay);
         }
     }
 

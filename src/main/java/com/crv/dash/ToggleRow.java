@@ -47,7 +47,7 @@ final class ToggleRow {
     }
 
     void setHint(String text) {
-        hint.setText(text);
+        Ui.setTextIfChanged(hint, text);
         hint.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
