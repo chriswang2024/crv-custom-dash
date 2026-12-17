@@ -218,6 +218,8 @@ public final class MainActivity extends Activity {
             CardSettings.setClimate(this, checked);
             settingsChanged();
         });
+        card.addView(ui.divider());
+        card.addView(ui.button("Dashi Home launcher", false, view -> LauncherActivity.showOptions(this)));
         return card;
     }
 

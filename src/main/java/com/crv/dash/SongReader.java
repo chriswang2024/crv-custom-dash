@@ -35,6 +35,7 @@ final class SongReader {
 
     // AvConst.Status values returned by getPlayStatus.
     private static final int PLAY_STARTED = 0;
+    private static final int PLAY_PAUSED = 1;
     private static final int PLAY_RESUMED = 2;
 
     private final Context context;
@@ -89,10 +90,19 @@ final class SongReader {
 
     /** Poll from one background thread. Returns null when playback metadata is unavailable. */
     Song read() {
+        return read(false);
+    }
+
+    /** Like read(), but a song that is paused is returned too, with `playing` false. */
+    Song readWithPaused() {
+        return read(true);
+    }
+
+    private Song read(boolean paused) {
         AudioService service = audio;
         if (service == null) return null;
         try {
-            Song song = service.readSong();
+            Song song = service.readSong(paused);
             return audio == service ? song : null;
         } catch (NoSuchMethodException | IllegalAccessException | InvocationTargetException |
                 RuntimeException | LinkageError error) {
@@ -105,6 +115,8 @@ final class SongReader {
     }
 
     static final class Song {
+        /** False for a song that is paused. Only readWithPaused() returns those. */
+        final boolean playing;
         final String title;
         final String artist;
         final String album;
@@ -114,6 +126,12 @@ final class SongReader {
 
         Song(String title, String artist, String album, Bitmap artwork,
                 int positionSeconds, int durationSeconds) {
+            this(true, title, artist, album, artwork, positionSeconds, durationSeconds);
+        }
+
+        Song(boolean playing, String title, String artist, String album, Bitmap artwork,
+                int positionSeconds, int durationSeconds) {
+            this.playing = playing;
             this.title = title;
             this.artist = artist;
             this.album = album;
@@ -177,13 +195,14 @@ final class SongReader {
             artwork = artMethod;
         }
 
-        Song readSong() throws NoSuchMethodException, IllegalAccessException,
+        Song readSong(boolean paused) throws NoSuchMethodException, IllegalAccessException,
                 InvocationTargetException {
             int activeSource = (Integer) currentSource.invoke(remote);
             int source = titleSource(activeSource);
             if (source < 0) return null;
             int status = (Integer) playStatus.invoke(remote, source);
-            if (status != PLAY_STARTED && status != PLAY_RESUMED) return null;
+            boolean playing = status == PLAY_STARTED || status == PLAY_RESUMED;
+            if (!playing && !(paused && status == PLAY_PAUSED)) return null;
             Object display = displayData.invoke(remote, source);
             if (display == null) return null;
             Object payload = dataPayload.invoke(display);
@@ -248,7 +267,7 @@ final class SongReader {
                 }
             }
             if ((Integer) currentSource.invoke(remote) != activeSource) return null;
-            return new Song(title, artist, album, currentArtwork, positionSeconds, durationSeconds);
+            return new Song(playing, title, artist, album, currentArtwork, positionSeconds, durationSeconds);
         }
 
         private int numberField(Object payload, String method) {
