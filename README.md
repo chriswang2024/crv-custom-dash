@@ -67,17 +67,26 @@ This is a personal project, provided as is. Using it is at your own risk.
 
 ## Requirements
 
-- A 2022 Honda CR-V head unit running Android 4.2.2 (tested on one `MY16ADA` unit; other models and software versions may differ). It could work on similar Honda head units (I haven't tested all the 5th-gen CR-V ones, but it should work as long as you have the 7-inch head unit). Feel free to try and adapt it to your own!
-- ADB access to the head unit for installing, and root access for turn directions.
-- To build it yourself (not needed to install a release): Windows or macOS, a JDK (the one in Android Studio works), and Android SDK Platform 34, Build-Tools 35.0.0 and Platform-Tools. On macOS, install PowerShell 7.
+- A 2022 Honda CR-V head unit running Android 4.2.2.
+  - I've only tested it on a 2022 CR-V (one `MY16ADA` unit with the 7-inch head unit), but it should at least work on any 5th-gen CR-V head unit. Other Hondas have head units with Android 4.2.2 too, but I don't know whether the app works on them. Feel free to try and adapt it to your own! Pull requests are appreciated.
+- A rooted head unit (you can try Honda Hack or something else). Turn directions, the volume bar, the skip animations and updates all use root. I haven't tried the app without it, so I don't know what else works.
+- A way to install APKs. I use ADB (I turned on USB debugging in my car's developer settings), but copying the APK to the head unit on a USB drive should work too.
 
 ## Install a release
 
-If you just want to try out the app, you don't need to build anything. Download [custom-dash.apk](https://github.com/chriswang2024/crv-custom-dash/releases/latest/download/custom-dash.apk) and install it on the head unit with `adb install -r custom-dash.apk`, or copy it to the head unit and open it with the preinstalled Honda Installer. Then open the app once (see below). Later versions arrive through the app's own updates.
+If you just want to try out the app, you don't need to build anything.
+
+1. Download [custom-dash.apk](https://github.com/chriswang2024/crv-custom-dash/releases/latest/download/custom-dash.apk).
+2. Install it however you prefer. With ADB, run `adb install -r custom-dash.apk`. Otherwise copy it to the head unit and open it with the preinstalled Honda Installer.
+3. Open the app once (see below).
+
+Once installed, the app can update itself over Wi-Fi (see [Updates](#updates)), so you only need to do this once.
 
 ## Build and install
 
 Build it yourself if you want to change the code, use your own font, or publish updates from your own fork. Otherwise, [install a release](#install-a-release) instead.
+
+You'll need Windows or macOS (on macOS, install PowerShell 7), a JDK (the one in Android Studio works), and Android SDK Platform 34, Build-Tools 35.0.0 and Platform-Tools.
 
 Install the SDK packages in Android Studio's SDK Manager. Enable **Show Package Details** under **SDK Tools** to select Build-Tools 35.0.0.
 
