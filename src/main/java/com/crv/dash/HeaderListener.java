@@ -28,7 +28,7 @@ final class HeaderListener {
     }
 
     // The factory repeats each change two or three times within about 300 ms.
-    static final long DUPLICATE_MS = 600;
+    private static final long DUPLICATE_MS = 600;
     private static final long ADOPT_MS = 800;
 
     private final Context context;

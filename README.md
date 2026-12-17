@@ -55,7 +55,6 @@ The settings screen, and the setup check that opens the first time. It confirms 
 - **Now playing:** title, artist, album, artwork and song progress.
 - **Turn directions:** the arrow, distance and street name from Apple Maps over CarPlay, shown next to the music.
 - **Climate screen (experimental):** the factory climate screen redrawn in a CarPlay Ultra style. The buttons still go to the factory controls underneath. It reads the screen with root, so a few single-pixel dots may show.
-- **Dashi Home launcher (experimental):** open **Head unit → Dashi Home launcher → Set Dashi as Home**, then select **Dashi Home → Always** in Android’s launcher picker. Dashi opens factory apps from its own tiles, shows driver and passenger setpoints and brief volume feedback in its status strip, and uses the same bottom fan bubble as CarPlay. Use **Restore factory Home** in the launcher menu to return to Honda’s launcher.
 - **Climate and volume bubbles (experimental):** over CarPlay, the fan, temperature and volume changes appear as small bubbles at the bottom instead of the factory bar that covers the top of the map. Both are off until you turn them on in the app.
 - **Runs by itself:** Dashi appears when the car is on and can be switched off in the app.
 - **Updates over Wi-Fi:** the **Update** button installs the newest release from GitHub. **Update automatically** does it each time the car starts.

@@ -10,11 +10,8 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.GET_TASKS" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.BLUETOOTH" />
 
     <application
-        android:name=".DashiApplication"
         android:allowBackup="false"
         android:label="@string/app_name"
         android:icon="@drawable/ic_launcher"
@@ -22,32 +19,12 @@
         <uses-library
             android:name="com.mitsubishielectric.ada.appservice.avapservice.lib"
             android:required="false" />
-        <uses-library
-            android:name="com.mitsubishielectric.ada.appservice.phonecoordination.lib"
-            android:required="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".LauncherActivity"
-            android:exported="false"
-            android:label="Dashi Home"
-            android:launchMode="singleTask"
-            android:screenOrientation="landscape"
-            android:taskAffinity="com.crv.dash.home" />
-        <activity-alias android:name=".DashiHome"
-            android:enabled="false"
-            android:exported="true"
-            android:label="Dashi Home"
-            android:targetActivity=".LauncherActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity-alias>
         <service android:name=".CardService" />
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>

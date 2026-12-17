@@ -34,7 +34,7 @@ final class BubbleView extends View {
     private static final long ENTER_MS = 380, EXIT_MS = 260, HOLD_MS = 2400, SPIN_MS = 800;
     private static final float HEIGHT = 64, EDGE = 28, FLOOR = 24;
     static final float TEMP_COLD = 60, TEMP_MID = 72, TEMP_HOT = 86;
-    private static final int FAN_STEPS = HeaderEvent.FAN_STEPS;
+    private static final int FAN_STEPS = 7;
     private static final float DIAL_MINIMUM = 0.1f;
 
     // Dark glass, as in CarPlay Ultra's overlays: nearly opaque so the map shows faintly, a light hairline on the
