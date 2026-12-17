@@ -52,7 +52,7 @@ The settings screen, and the setup check that opens the first time. It confirms 
 
 ## Features
 
-- **Now playing:** title, artist, album, artwork and progress from CarPlay. Bluetooth supplies text without times. Android Auto and iPod are handled in code but untested.
+- **Now playing:** title, artist, album, artwork and song progress.
 - **Turn directions:** the arrow, distance and street name from Apple Maps over CarPlay, shown next to the music.
 - **Runs by itself:** Dashi appears when the car is on and can be switched off in the app.
 - **Updates over Wi-Fi:** the **Update** button installs the newest release from GitHub. **Update automatically** does it each time the car starts.
@@ -63,21 +63,47 @@ Dashi is drawn on top of the factory cluster display, and its effect on factory 
 
 Some factory popups do appear over Dashi, such as Brake Hold and Auto Engine Start/Stop Off. That doesn't mean forward collision or other safety warnings will. I haven't tested those (partly because I'm not trying to get into a collision), so assume Dashi could hide them. I'll update this description if I find out.
 
-This is a personal project, provided as is. Using it is at your own risk.
+This is beta software, provided as is. Using it is at your own risk.
 
 ## Requirements
 
 - A 2022 Honda CR-V head unit running Android 4.2.2.
-  - I've only tested it on a 2022 CR-V (one `MY16ADA` unit with the 7-inch head unit), but it should at least work on any 5th-gen CR-V head unit. Other Hondas have head units with Android 4.2.2 too, but I don't know whether the app works on them. Feel free to try and adapt it to your own! Pull requests are appreciated.
+  - I've only tested it on a 2022 CR-V (one `MY16ADA` unit with the 7-inch head unit), but it should at least work on any 5th-gen, 7-inch CR-V head unit. Other Hondas have head units with Android 4.2.2 too, but I don't know whether the app works on them. Feel free to try and adapt it to your own! Pull requests are appreciated.
 - A rooted head unit (you can try Honda Hack or something else). Turn directions, the volume bar, the skip animations and updates all use root. I haven't tried the app without it, so I don't know what else works.
-- A way to install APKs. I use ADB (I turned on USB debugging in my car's developer settings), but copying the APK to the head unit on a USB drive should work too.
+- A way to install APKs. I use ADB (I turned on USB debugging in my car's developer settings), but you may be able to install from a USB drive instead. I haven't tried that.
 
 ## Install a release
 
 If you just want to try out Dashi, you don't need to build anything.
 
+### 1. Root the head unit and turn on ADB
+
+Dashi needs a rooted head unit and a way to install APKs. If you aren't familiar with what rooting or an APK is, I recommend doing some research before you try this. Here is how I did it.
+
+**No guarantee this will work on your head unit or your computer. Do this at your own risk.**
+
+- I rooted my head unit with [this guide on the XDA forums](https://xdaforums.com/t/guide-how-to-enter-developer-mode-on-2017-honda-civic-and-now-root-install-apps.3621582/). [This video](https://www.youtube.com/watch?v=M30YYQloRFU) may also help, since it shows the same process. Follow it until the rooting finishes. It goes on to install other things, such as Google Play Services, that Dashi doesn't need. Dashi only needs root access.
+- My CR-V doesn't have the "Menu" button that the video uses to open some of the developer menus. [This video](https://www.youtube.com/watch?v=2yqIgqwpFcU) shows how to open the same menus with different button combinations.
+- To enable developer options on my head unit, I had to tap these items in this order:
+  1. Kernel version
+  2. Model number
+  3. Build number (again!)
+  4. Status (the top item on the page)
+- After rooting, leave USB debugging turned on. This lets you use ADB over Wi-Fi.
+- Wired CarPlay stopped working for me after I used the driver-side USB port to root the head unit. Two things fixed it. First, switch the head unit's USB back to "Host" mode. If that doesn't work, reboot the head unit by pressing and holding the VOL/Power knob.
+- Find the head unit's IP address: open the head unit's settings, go to Wi-Fi and tap your network. The IP address is shown there.
+
+### 2. Install Dashi
+
 1. Download [custom-dash.apk](https://github.com/chriswang2024/crv-custom-dash/releases/latest/download/custom-dash.apk).
-2. Install it however you prefer. With ADB, run `adb install -r custom-dash.apk`. Otherwise copy it to the head unit and open it with the preinstalled Honda Installer.
+2. With ADB, connect to the head unit and install it:
+
+   ```sh
+   adb connect <head-unit-ip>:5555
+   adb install -r custom-dash.apk
+   ```
+
+   Or copy the APK to the head unit and open it with the preinstalled Honda Installer. You may also be able to install it from a USB drive plugged into the head unit, but I haven't tried that.
 3. Open Dashi once (see below).
 
 Once installed, Dashi can update itself over Wi-Fi (see [Updates](#updates)), so you only need to do this once.
