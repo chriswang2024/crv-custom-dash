@@ -35,6 +35,15 @@ jobs:
           java -cp "$RUNNER_TEMP/test" com.crv.dash.NavParserTest
           java -cp "$RUNNER_TEMP/test" com.crv.dash.UpdateInfoTest
 
+      # build.ps1 downloads Conscrypt from Maven Central, which sometimes refuses the runner (HTTP 429). It checks the
+      # file's SHA-256 itself, so a damaged cache entry is rejected. The key follows build.ps1, which names the
+      # version, so changing the version fetches a fresh copy.
+      - name: Cache Conscrypt
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/conscrypt-android-*.aar
+          key: conscrypt-${{ hashFiles('build.ps1') }}
+
       - name: Build
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
