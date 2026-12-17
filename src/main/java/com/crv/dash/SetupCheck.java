@@ -276,7 +276,7 @@ final class SetupCheck {
 
     /** The results as plain text, for whoever is helping. Holds nothing about the owner or the car. */
     static String report(Context context) {
-        StringBuilder text = new StringBuilder("CR-V Cluster Display setup report\n");
+        StringBuilder text = new StringBuilder("Dashi setup report\n");
         text.append("Checked: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
                 .format(new Date(finishedAt == 0 ? System.currentTimeMillis() : finishedAt))).append('\n');
         text.append("App: ").append(Updater.installedName(context)).append(" (build ")

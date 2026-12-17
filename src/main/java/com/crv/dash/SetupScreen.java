@@ -168,7 +168,7 @@ final class SetupScreen {
         LinearLayout words = new LinearLayout(context);
         words.setOrientation(LinearLayout.VERTICAL);
         words.addView(ui.text(good ? "All set" : problemTitle(problems), 28, Ui.TEXT));
-        TextView sub = ui.text(good ? "Everything the card needs is working."
+        TextView sub = ui.text(good ? "Everything Dashi needs is working."
                 : working > 0 ? "The rest is working. Fix these, then check again." : "Fix these, then check again.",
                 16, Ui.MUTED);
         sub.setPadding(0, ui.dp(3), 0, 0);

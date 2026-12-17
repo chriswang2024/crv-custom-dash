@@ -1,8 +1,8 @@
-<h1 align="center">CR-V Cluster Display</h1>
+<h1 align="center">Dashi</h1>
 
 <p align="center">
   <b>The song that's playing and your next turn, right in the instrument cluster.</b><br>
-  An experimental Android app for the 2022 Honda CR-V's head unit, fed by CarPlay.
+  Dashi is an experimental Android app for the 2022 Honda CR-V's head unit, fed by CarPlay.
 </p>
 
 <p align="center">
@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/dash-demo.gif" width="800" alt="Animation of a CR-V instrument cluster. The speedometer and tachometer move while the app's card shows turn directions on the left and the playing song on the right. Directions count down, the song is skipped forward and back, and the volume changes.">
+  <img src="docs/media/dash-demo.gif" width="800" alt="Animation of a CR-V instrument cluster. The speedometer and tachometer move while Dashi's card shows turn directions on the left and the playing song on the right. Directions count down, the song is skipped forward and back, and the volume changes.">
 </p>
 
 <p align="center">
@@ -54,14 +54,14 @@ The settings screen, and the setup check that opens the first time. It confirms 
 
 - **Now playing:** title, artist, album, artwork and progress from CarPlay. Bluetooth supplies text without times. Android Auto and iPod are handled in code but untested.
 - **Turn directions:** the arrow, distance and street name from Apple Maps over CarPlay, shown next to the music.
-- **Runs by itself:** the card appears when the car is on and can be switched off in the app.
+- **Runs by itself:** Dashi appears when the car is on and can be switched off in the app.
 - **Updates over Wi-Fi:** the **Update** button installs the newest release from GitHub. **Update automatically** does it each time the car starts.
 
 ## Safety
 
-The card is drawn on top of the factory cluster display, and its effect on factory warnings **has not been tested**. Do not rely on it for driving information, and test only while parked.
+Dashi is drawn on top of the factory cluster display, and its effect on factory warnings **has not been tested**. Do not rely on it for driving information, and test only while parked.
 
-Some factory popups do appear over the card, such as Brake Hold and Auto Engine Start/Stop Off. That doesn't mean forward collision or other safety warnings will. I haven't tested those (partly because I'm not trying to get into a collision), so assume the card could hide them. I'll update this description if I find out.
+Some factory popups do appear over Dashi, such as Brake Hold and Auto Engine Start/Stop Off. That doesn't mean forward collision or other safety warnings will. I haven't tested those (partly because I'm not trying to get into a collision), so assume Dashi could hide them. I'll update this description if I find out.
 
 This is a personal project, provided as is. Using it is at your own risk.
 
@@ -74,13 +74,13 @@ This is a personal project, provided as is. Using it is at your own risk.
 
 ## Install a release
 
-If you just want to try out the app, you don't need to build anything.
+If you just want to try out Dashi, you don't need to build anything.
 
 1. Download [custom-dash.apk](https://github.com/chriswang2024/crv-custom-dash/releases/latest/download/custom-dash.apk).
 2. Install it however you prefer. With ADB, run `adb install -r custom-dash.apk`. Otherwise copy it to the head unit and open it with the preinstalled Honda Installer.
-3. Open the app once (see below).
+3. Open Dashi once (see below).
 
-Once installed, the app can update itself over Wi-Fi (see [Updates](#updates)), so you only need to do this once.
+Once installed, Dashi can update itself over Wi-Fi (see [Updates](#updates)), so you only need to do this once.
 
 ## Build and install
 
@@ -110,7 +110,7 @@ The first build creates `build/custom-dash-test.jks`. Keep this signing key priv
 
 A first install over ADB may be refused by Honda's app whitelist. If so, copy the APK to the head unit and install it with the preinstalled Honda Installer.
 
-Open the app once after installing (it has no name, so look for the speedometer icon). The setup check opens by itself: park the car, turn it on, connect your iPhone, and press **Start check**. Then select the Navigation page on the cluster. **Show demo** previews the layout without CarPlay. **Check setup** on the main screen runs the check again.
+Open Dashi once after installing (the app icon has no label, so look for the speedometer icon). The setup check opens by itself: park the car, turn it on, connect your iPhone, and press **Start check**. Then select the Navigation page on the cluster. **Show demo** previews the layout without CarPlay. **Check setup** on the main screen runs the check again.
 
 I use ADB over Wi-Fi, since wired CarPlay takes up the USB port. I connect my laptop and head unit to my iPhone's hotspot, then run `adb connect <head-unit-ip>:5555`. It works great! Only do this on a network you trust.
 

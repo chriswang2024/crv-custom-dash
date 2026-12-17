@@ -138,7 +138,7 @@ public final class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
-        titles.addView(ui.text("Cluster Display", 28, Ui.TEXT));
+        titles.addView(ui.text("Dashi", 28, Ui.TEXT));
         TextView subtitle = ui.text("Song and turn directions on the instrument cluster", 14, Ui.MUTED);
         subtitle.setPadding(0, ui.dp(4), 0, 0);
         titles.addView(subtitle);
@@ -205,6 +205,7 @@ public final class MainActivity extends Activity {
         card.addView(ui.label("Cluster"));
 
         cardRow = ui.toggle("Show card at car start", CardSettings.isEnabled(this));
+        cardRow.setHint("Turn on to enable Dashi automatically in the car's instrument cluster each time the car starts.");
         card.addView(cardRow.view);
         card.addView(ui.divider());
         feedbackRow = ui.toggle("Track and volume changes", CardSettings.feedback(this));
@@ -336,12 +337,17 @@ public final class MainActivity extends Activity {
         boolean card = CardSettings.isEnabled(this);
         feedbackRow.setEnabled(card && StartupControl.hasFeedback());
         String feedbackHint;
-        if (!card) feedbackHint = "Card off. Honda shows track and volume changes.";
+        if (!card) feedbackHint = "Dashi is off. The factory overlays are handling volume changes and skips from the "
+                + "steering wheel buttons.";
         else if (!StartupControl.hasFeedback() || !CardSettings.feedback(this))
-            feedbackHint = "Select Navigation on the cluster for music. Honda shows popups.";
-        else if (StartupControl.feedbackActive()) feedbackHint = "Custom controls active on the Navigation page.";
+            feedbackHint = "The factory overlays are handling volume changes and skips from the steering wheel "
+                    + "buttons. Select Navigation on the cluster to see Dashi.";
+        else if (StartupControl.feedbackActive())
+            feedbackHint = "Dashi is now handling volume changes and skips from the steering wheel buttons.";
         else feedbackHint = "While parked, select Navigation and leave the buttons idle for a few seconds.";
-        feedbackRow.setHint(feedbackHint);
+        feedbackRow.setHint("Turn on to suppress the factory volume and skip track overlay. Volume changes and track "
+                + "skips will show on Dashi instead. Keep off if you would like the factory volume change and skip "
+                + "track to overlay on top of Dashi.\n" + feedbackHint);
 
         int found = CardSettings.setupResult(this);
         if (SetupCheck.isRunning()) {
