@@ -54,7 +54,6 @@ const NAV = [
   { t: 22.0, card: null },
 ];
 const SPEED = [[0, 0], [1.9, 0], [4.6, 34], [10.5, 36], [12.5, 58], [20, 61], [22.6, 40], [23.4, 0]];
-const ACC = { on: 12.2, off: 21.8 };
 
 // ---------- helpers ----------
 const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
@@ -488,25 +487,6 @@ function barSlope(u) {
   return { x: dy / n, y: -dx / n };
 }
 
-function drawCar(accOn) {
-  if (!accOn) return;
-  ctx.save();
-  ctx.translate(652, -34);
-  // The car ahead, seen from behind, and the lane lines under it.
-  ctx.fillStyle = '#d9e1e9';
-  ctx.beginPath(); ctx.moveTo(-17, -8); ctx.lineTo(-11, -25); ctx.lineTo(11, -25); ctx.lineTo(17, -8); ctx.closePath(); ctx.fill();
-  ctx.beginPath(); ctx.roundRect(-27, -10, 54, 22, 7); ctx.fill();
-  ctx.fillStyle = '#10151a';
-  ctx.beginPath(); ctx.moveTo(-13, -10); ctx.lineTo(-9, -22); ctx.lineTo(9, -22); ctx.lineTo(13, -10); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#ff5a48'; ctx.fillRect(-24, -2, 10, 4); ctx.fillRect(14, -2, 10, 4);
-  ctx.fillStyle = '#d9e1e9'; ctx.fillRect(-22, 11, 10, 5); ctx.fillRect(12, 11, 10, 5);
-  ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(-40, 44); ctx.lineTo(-26, 22); ctx.moveTo(40, 44); ctx.lineTo(26, 22); ctx.stroke();
-  ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(-6, 44); ctx.lineTo(-4, 32); ctx.moveTo(6, 44); ctx.lineTo(4, 32); ctx.stroke();
-  ctx.restore();
-}
-
 function drawCluster(t) {
   const speed = Math.round(sample(SPEED, t));
   const sweep = t < 1.4 ? Math.sin(clamp(t / 1.4) * Math.PI) * 8 : 0;
@@ -520,14 +500,6 @@ function drawCluster(t) {
   ctx.textAlign = 'center'; ctx.fillStyle = t < 1.9 ? '#ff5641' : '#fff'; font(54);
   ctx.fillText(t < 1.9 ? 'P' : 'D', 160, -3);
   ctx.fillStyle = '#e7ecf1'; ctx.fillRect(-18, 18, 215, 2);
-  // Driver assist.
-  const accOn = t >= ACC.on && t < ACC.off;
-  ctx.globalAlpha = accOn ? 1 : 0.0;
-  ctx.fillStyle = '#b4f277'; font(18); ctx.textAlign = 'left';
-  ctx.fillText('ACC', 580, -40); ctx.fillText('LKAS', 693, -40);
-  ctx.globalAlpha = 1;
-  drawCar(accOn);
-  if (accOn) { ctx.fillStyle = '#fff'; font(22); ctx.textAlign = 'center'; ctx.fillText('60', 640, 36); font(13); ctx.fillText('mph', 672, 36); }
   // Lower row.
   ctx.fillStyle = '#d6e1eb'; font(25); ctx.textAlign = 'left';
   ctx.fillText('51°F', 260, 248); ctx.fillText('012345 mi', 450, 248);
