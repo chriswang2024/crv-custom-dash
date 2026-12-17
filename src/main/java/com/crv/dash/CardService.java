@@ -57,6 +57,8 @@ public final class CardService extends Service {
     private StartupControl startup;
     private ClusterPageReader page;
     private ButtonRecorder buttons;
+    private HeadUnitBubbles bubbles;
+    private ClimateScreen climate;
     private boolean destroyed, reading;
     private SongReader songs;
     private NavReader navigation;
@@ -98,6 +100,10 @@ public final class CardService extends Service {
             navCard = card;
             render();
         }));
+        bubbles = new HeadUnitBubbles(this, navigation::hold);
+        // A ban left behind by an earlier crash would keep the factory bar off.
+        bubbles.recover();
+        climate = new ClimateScreen(this, covered -> bubbles.climate(covered));
         readerThread = new HandlerThread("card-data");
         readerThread.start();
         reader = new Handler(readerThread.getLooper());
@@ -124,6 +130,8 @@ public final class CardService extends Service {
         startup.feedback(false, false, false);
         page.stop();
         hide();
+        climate.stop();
+        bubbles.stop();
         ignition.stop();
         songs.stop();
         if (buttons != null) buttons.stop();
@@ -158,6 +166,8 @@ public final class CardService extends Service {
         boolean card = CardSettings.isEnabled(this);
         boolean wireless = CardSettings.wireless(this);
         trackIgnition(state);
+        bubbles.update(CardSettings.bubbles(this) && state > 0);
+        climate.update(CardSettings.climate(this) && state > 0);
         startup.wireless(wireless && state > 0 && !WifiTest.isRunning(this));
         if (state == 0) MainActivity.closeIfOpen();
         if (!card || state <= 0) {

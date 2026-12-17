@@ -55,6 +55,7 @@ public final class MainActivity extends Activity {
     private TextView albumText;
     private ToggleRow cardRow;
     private ToggleRow feedbackRow;
+    private ToggleRow bubblesRow, climateRow;
     private ToggleRow wirelessRow;
     private ToggleRow autoRow;
     private StatusIcon setupIcon;
@@ -155,6 +156,7 @@ public final class MainActivity extends Activity {
         right.setOrientation(LinearLayout.VERTICAL);
         left.addView(nowPlayingCard(), cardParams());
         left.addView(clusterCard(), cardParams());
+        left.addView(headUnitCard(), cardParams());
         right.addView(setupCard(), cardParams());
         right.addView(updatesCard(), cardParams());
 
@@ -197,6 +199,25 @@ public final class MainActivity extends Activity {
         albumText.setPadding(0, ui.dp(2), 0, 0);
         words.addView(albumText);
         card.addView(words, ui.fill(16, 0, 0, 0));
+        return card;
+    }
+
+    private View headUnitCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.label("Head unit"));
+        bubblesRow = ui.toggle("Climate and volume bubbles", CardSettings.bubbles(this));
+        card.addView(bubblesRow.view);
+        bubblesRow.setListener(checked -> {
+            CardSettings.setBubbles(this, checked);
+            settingsChanged();
+        });
+        card.addView(ui.divider());
+        climateRow = ui.toggle("Climate screen", CardSettings.climate(this));
+        card.addView(climateRow.view);
+        climateRow.setListener(checked -> {
+            CardSettings.setClimate(this, checked);
+            settingsChanged();
+        });
         return card;
     }
 
@@ -348,6 +369,20 @@ public final class MainActivity extends Activity {
         feedbackRow.setHint("Turn on to suppress the factory volume and skip track overlay. Volume changes and track "
                 + "skips will show on Dashi instead. Keep off if you would like the factory volume change and skip "
                 + "track to overlay on top of Dashi.\n" + feedbackHint);
+
+        bubblesRow.setHint(CardSettings.bubbles(this)
+                ? "While CarPlay is showing, fan, temperature and volume changes appear as small bubbles at the "
+                    + "bottom of the screen. The factory bar that covers the top of CarPlay is switched off, and it "
+                    + "returns by itself when you leave CarPlay, turn this off or Dashi stops."
+                : "Turn on to replace the factory fan, temperature and volume bar, which covers the top of CarPlay "
+                    + "and hides turn directions, with small bubbles at the bottom of the screen. Only affects "
+                    + "CarPlay.");
+
+        climateRow.setHint(CardSettings.climate(this)
+                ? "The factory climate screen is redrawn with a newer look. Touches still go to the factory controls, "
+                    + "so they work as before. Works with or without CarPlay."
+                : "Turn on to redraw the factory climate screen with a newer look. Touches still go to the factory "
+                    + "controls underneath.");
 
         int found = CardSettings.setupResult(this);
         if (SetupCheck.isRunning()) {

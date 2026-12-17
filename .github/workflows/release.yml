@@ -31,9 +31,11 @@ jobs:
       - name: Test
         run: |
           mkdir "$RUNNER_TEMP/test"
-          javac -d "$RUNNER_TEMP/test" src/main/java/com/crv/dash/{NavParser,UpdateInfo}.java src/test/java/com/crv/dash/*.java
-          java -cp "$RUNNER_TEMP/test" com.crv.dash.NavParserTest
-          java -cp "$RUNNER_TEMP/test" com.crv.dash.UpdateInfoTest
+          # The checks only need the classes that do not touch Android, which javac finds by itself.
+          javac -sourcepath src/main/java -d "$RUNNER_TEMP/test" src/test/java/com/crv/dash/*.java
+          for check in src/test/java/com/crv/dash/*Test.java; do
+            java -cp "$RUNNER_TEMP/test" "com.crv.dash.$(basename "$check" .java)"
+          done
 
       # build.ps1 downloads Conscrypt from Maven Central, which sometimes refuses the runner (HTTP 429). It checks the
       # file's SHA-256 itself, so a damaged cache entry is rejected. The key follows build.ps1, which names the

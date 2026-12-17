@@ -55,6 +55,7 @@ final class NavReader {
     private boolean shown;
     private long lastSeen;
     private long coveredSince;
+    private volatile long holdUntil;
     private int failures;
 
     NavReader(Context context, Listener listener) {
@@ -75,6 +76,14 @@ final class NavReader {
         handler.post(pass);
     }
 
+    /**
+     * Leaves the screen alone for a while, as when one of Dashi's own bubbles covers part of CarPlay. The banner
+     * stays as it is and is not read again until this ends. May be called from any thread.
+     */
+    void hold(long milliseconds) {
+        holdUntil = Math.max(holdUntil, SystemClock.elapsedRealtime() + milliseconds);
+    }
+
     void stop() {
         if (!running) return;
         running = false;
@@ -87,9 +96,11 @@ final class NavReader {
             if (!onCurrentThread()) return; // left over from before a stop
             long delay = INTERVAL_MS;
             try {
-                if (!carPlayInFront()) {
+                if (!carPlayInFront(context)) {
                     publish(null);
                     delay = IDLE_MS;
+                } else if (SystemClock.elapsedRealtime() < holdUntil) {
+                    lastSeen = SystemClock.elapsedRealtime();
                 } else {
                     if (parser == null) parser = createParser(context);
                     capture(frame, watchdog);
@@ -139,7 +150,7 @@ final class NavReader {
         listener.onNavChanged(NavCard.from(banner));
     }
 
-    private boolean carPlayInFront() {
+    static boolean carPlayInFront(Context context) {
         ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
         List<ActivityManager.RunningTaskInfo> tasks = manager.getRunningTasks(1);
         return tasks != null && !tasks.isEmpty() && tasks.get(0).topActivity != null
