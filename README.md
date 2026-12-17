@@ -17,19 +17,19 @@
 </p>
 
 <p align="center">
-  <sub>An animated recreation with made-up songs and routes, not a photo. The card follows the app's own layout and timing.<br>The gauges around it only illustrate where the card sits.</sub>
+  <sub>Animated recreation with made-up songs and routes</sub>
 </p>
 
 ## What it does
 
 <table>
   <tr>
-    <td align="center" width="50%"><img src="docs/media/clip-directions.gif" alt="Distance to the turn counting down from 0.4 to 0.2 miles"><br><b>Directions follow Apple Maps</b><br><sub>The arrow, distance and street are copied from the CarPlay screen as it changes.</sub></td>
-    <td align="center" width="50%"><img src="docs/media/clip-next.gif" alt="The progress bar fills and the next song slides in"><br><b>Next song</b><br><sub>The wheel's Next button answers at once. The new song slides in when it's reported.</sub></td>
+    <td align="center" width="50%"><img src="docs/media/clip-directions.gif" alt="Distance to the turn counting down from 0.4 to 0.2 miles"><br><b>Directions follow Apple Maps</b></td>
+    <td align="center" width="50%"><img src="docs/media/clip-next.gif" alt="The progress bar fills and the next song slides in"><br><b>Next song</b></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/media/clip-previous.gif" alt="A streak runs back along the progress bar and the previous song slides in"><br><b>Previous song</b><br><sub>A streak runs back to the start, and the earlier song slides in from the left.</sub></td>
-    <td align="center"><img src="docs/media/clip-volume.gif" alt="A volume bar replaces the progress bar as the volume rises from 12 to 20"><br><b>Volume</b><br><sub>The progress row becomes a volume bar for three seconds, then returns.</sub></td>
+    <td align="center"><img src="docs/media/clip-previous.gif" alt="A streak runs back along the progress bar and the previous song slides in"><br><b>Previous song</b></td>
+    <td align="center"><img src="docs/media/clip-volume.gif" alt="A volume bar replaces the progress bar as the volume rises from 12 to 20"><br><b>Volume</b></td>
   </tr>
 </table>
 
@@ -48,15 +48,7 @@ The settings screen, and the setup check that opens the first time. It confirms 
   </tr>
 </table>
 
-<sub>Captured in the Android emulator at the head unit's 800 × 480. The check results in the last three are scripted, because an emulator has no root or car.</sub>
-
-### Straight from the app
-
-These two were rendered by the app itself on an emulator, with made-up sample data.
-
-![Music card](docs/music-card.png)
-
-![Navigation and music](docs/navigation-card.png)
+<sub>Captured in the Android emulator at the head unit's 800 × 480.</sub>
 
 ## Features
 
@@ -75,15 +67,17 @@ This is a personal project, provided as is. Using it is at your own risk.
 
 ## Requirements
 
-- A 2022 Honda CR-V head unit running Android 4.2.2 (tested on one `MY16ADA` unit; other models and software versions may differ). It could work on similar Honda head units, but I haven't tested. Feel free to try and adapt it to your own!
+- A 2022 Honda CR-V head unit running Android 4.2.2 (tested on one `MY16ADA` unit; other models and software versions may differ). It could work on similar Honda head units (I haven't tested all the 5th-gen CR-V ones, but it should work as long as you have the 7-inch head unit). Feel free to try and adapt it to your own!
 - ADB access to the head unit for installing, and root access for turn directions.
 - To build it yourself (not needed to install a release): Windows or macOS, a JDK (the one in Android Studio works), and Android SDK Platform 34, Build-Tools 35.0.0 and Platform-Tools. On macOS, install PowerShell 7.
 
 ## Install a release
 
-You don't need to build anything. Download [custom-dash.apk](https://github.com/chriswang2024/crv-custom-dash/releases/latest/download/custom-dash.apk) and install it on the head unit with `adb install -r custom-dash.apk`, or copy it to the head unit and open it with the preinstalled Honda Installer. Then open the app once (see below). Later versions arrive through the app's own updates.
+If you just want to try out the app, you don't need to build anything. Download [custom-dash.apk](https://github.com/chriswang2024/crv-custom-dash/releases/latest/download/custom-dash.apk) and install it on the head unit with `adb install -r custom-dash.apk`, or copy it to the head unit and open it with the preinstalled Honda Installer. Then open the app once (see below). Later versions arrive through the app's own updates.
 
 ## Build and install
+
+Build it yourself if you want to change the code, use your own font, or publish updates from your own fork. Otherwise, [install a release](#install-a-release) instead.
 
 Install the SDK packages in Android Studio's SDK Manager. Enable **Show Package Details** under **SDK Tools** to select Build-Tools 35.0.0.
 
@@ -119,12 +113,6 @@ Switch on **Update automatically** and the app checks GitHub each time the car s
 
 Android only accepts an update signed with the same key as the installed app, so the button works if you installed the APK from a release. If you build your own, change the address in `Updater.java` to your fork and add your signing key as described in `.github/workflows/release.yml`.
 
-## How it works
-
-The app draws an Android `Presentation` on the head unit's second display, which appears in the cluster. Song data comes from the factory audio service.
-
-CarPlay does not pass route data to Android on this unit, so the app captures the CarPlay screen and copies the pixels of the direction banner onto the cluster. No text is recognized, and frames stay in memory. This depends on the current iOS layout and an English-language phone.
-
 ## Project layout
 
 | Path | Contents |
@@ -136,18 +124,6 @@ CarPlay does not pass route data to Android on this unit, so the app captures th
 | `build.ps1` | Builds and signs the APK on Windows or macOS, without Gradle |
 
 To use a font of your own, save it as `local/assets/fonts/personal.otf` before building.
-
-## Regenerating the animations
-
-`docs/render/dash.html` is a scripted replica of the cluster. Open it in a browser to watch the loop. To remake the GIFs in `docs/media/`:
-
-```sh
-cd docs/render
-npm install puppeteer-core            # needs Chrome; set CHROME if it is not in the usual place
-node render.mjs frames 20             # captures one loop at 20 frames a second
-pip install pillow
-python3 gifs.py frames ../media
-```
 
 ## License
 
