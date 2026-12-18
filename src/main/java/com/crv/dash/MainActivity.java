@@ -338,7 +338,8 @@ public final class MainActivity extends Activity {
         boolean testing = WifiTest.isRunning(this);
         wirelessRow.setEnabled(wireless || (StartupControl.hasWireless() && !testing));
         String wirelessStatus;
-        if (!StartupControl.hasWireless()) wirelessStatus = "Wireless components unavailable. CarPlay is USB only.";
+        if (!StartupControl.hasWireless())
+            wirelessStatus = "Wireless components not installed. CarPlay is USB only. See the README.";
         else if (testing) wirelessStatus = "Waiting for the Wi-Fi test to finish.";
         else if ("stopping".equals(state)) wirelessStatus = "Disabling Wireless CarPlay and restoring Wired CarPlay…";
         else if (!wireless) wirelessStatus = "CarPlay is USB only. To enable Wireless, turn the switch on.";
@@ -347,8 +348,9 @@ public final class MainActivity extends Activity {
             wirelessStatus = "Could not restore Wired CarPlay. Switch off and check the receiver.";
         else if ("wired".equals(state)) wirelessStatus = "Wireless CarPlay could not start. Wired CarPlay is available.";
         else wirelessStatus = "Enabling Wireless CarPlay…";
-        String wirelessHint = "EXPERIMENTAL: NOT WORKING YET. ONLY TURN ON IF YOU ARE ACTIVELY DEVELOPING AND TESTING. "
-                + "NOT READY FOR DAILY USE.\n" + wirelessStatus;
+        String wirelessHint = "EXPERIMENTAL. Takes over the head unit's Wi-Fi while CarPlay runs, so Wi-Fi ADB "
+                + "disconnects. Needs the wireless components from the README. Wired CarPlay stays available.\n"
+                + wirelessStatus;
         wirelessRow.setHint(wirelessHint);
 
         Ui.setTextIfChanged(updateText, Updater.status(this));

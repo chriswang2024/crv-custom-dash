@@ -1,8 +1,7 @@
 <h1 align="center">Dashi</h1>
 
 <p align="center">
-  <b>CarPlay music and directions in the cluster, with redesigned climate controls on the head unit.</b><br>
-  Dashi is a beta Android app for the 2022 Honda CR-V.
+  <b>Dashi is a beta Android app for the 2022 Honda CR-V. It features CarPlay music and directions in the cluster, redesigned climate controls, and experimental Wireless CarPlay on the head unit.</b><br>
 </p>
 
 <p align="center">
@@ -66,15 +65,24 @@ The setup check opens the first time you run Dashi. It checks root access, the c
 
 <sub>Android emulator screenshots at the head unit's 800 × 480 resolution.</sub>
 
+## Wireless CarPlay
+
+The 2022 CR-V's head unit only does CarPlay over USB. Dashi's **Wireless CarPlay** switch makes the head unit start its
+own Wi-Fi network and tell your iPhone that it can use CarPlay wirelessly. It takes about 30 seconds to connect and wired CarPlay stays available.
+
+**It is experimental and not a Dashi-only install:** it needs extra files on the head unit, and it can fail to connect or
+send sound to HandsFreeLink bluetooth instead of CarPlay. Read [the Wireless CarPlay guide](wireless/README.md) for the
+requirements, the installer, what to expect and the risks before you try it.
+
 ## Safety
 
-Dashi draws over parts of the factory display. Brake Hold and Auto Engine Start/Stop Off messages have appeared over the cluster card in testing. Collision warnings and rear camera visibility with the climate overlay enabled are unverified. Test only while parked, and use the factory instruments for driving information.
+Dashi draws over parts of the factory display. Brake Hold, Auto Engine Start/Stop Off, and Door Open messages have appeared over the cluster card in testing. Collision warnings and rear camera visibility with the climate overlay enabled are unverified. Test only while parked, and use the factory instruments for driving information.
 
 ## Requirements
 
 - A 2022 Honda CR-V with the 7-inch `MY16ADA` head unit running Android 4.2.2. That's the unit tested so far, but it should work on other 5th gen CR-V 7-inch head units. Compatibility with other models and head units is unverified, but I know many other Hondas run Android 4.2.2 head units, so feel free to try and adapt Dashi to your vehicle! Pull requests appreciated.
 - Root access on the head unit and a way to install APKs, such as ADB or Honda Installer.
-- An iPhone connected over wired CarPlay for now playing, Apple Maps directions and the head unit bubbles. **Wireless CarPlay** is in development and is not ready for daily use yet. The climate screen can be used without an iPhone.
+- An iPhone connected over wired CarPlay for now playing, Apple Maps directions and the head unit bubbles. **Wireless CarPlay** is experimental and needs its own [install](wireless/README.md). The climate screen can be used without an iPhone.
 
 ## Install a release
 
@@ -132,6 +140,7 @@ Android only accepts an update signed with the same key as the installed app, so
 | --- | --- |
 | `src/main/java/com/crv/dash/` | The app |
 | `src/main/assets/` | Font and the small label images used to find the directions |
+| `wireless/` | Wireless CarPlay: installer, on-unit scripts, helper app and receiver library source ([guide](wireless/README.md)) |
 | `.github/workflows/release.yml` | Builds and publishes each release |
 | `docs/media/` | README demos and screenshots |
 | `docs/render/` | Browser preview and capture scripts for the cluster animations |
@@ -177,6 +186,8 @@ Text is set in [Inter](https://github.com/rsms/inter), under the [SIL Open Font 
 
 Updates use [Conscrypt](https://github.com/google/conscrypt), under the [Apache License 2.0](src/main/assets/licenses/conscrypt.txt).
 
+Wireless CarPlay's receiver library includes [libopus](https://opus-codec.org/), under the [BSD license](wireless/receiver/licenses/opus-COPYING.txt). Its protocol notes draw on community projects such as [MHI2Q_WiFi_CarPlay](https://github.com/congobg/MHI2Q_WiFi_CarPlay).
+
 This project is not affiliated with or endorsed by Honda or Apple. CarPlay and Apple Maps are trademarks of Apple Inc.
 
-Claude Code was used to write and iterate on this project.
+Claude Code and OpenAI Codex were used to write and iterate on this project.

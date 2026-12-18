@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.crv.wcp"
+    android:versionCode="1"
+    android:versionName="1">
+
+    <uses-sdk android:minSdkVersion="17" android:targetSdkVersion="17" />
+
+    <!-- To find the paired phone and ask for its CarPlay channel. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <!-- To drop ordinary Bluetooth audio, so that the iPhone sends its sound over CarPlay. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+
+    <application android:label="CRV wireless helper">
+        <!-- Exported so the root test script can start it; the permission keeps other apps out. -->
+        <service
+            android:name=".AuthStart"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>
