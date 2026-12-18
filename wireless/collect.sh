@@ -1,6 +1,7 @@
 #!/bin/sh
-# Saves what Wireless CarPlay logged on the head unit, for a bug report. It holds no passwords, but it does name your
-# phone's Bluetooth address in places: read it before posting.
+# Saves what Wireless CarPlay logged on the head unit, for a bug report. It holds no passwords, but the session files
+# can name your phone's Bluetooth address: read it before posting. Dashi's own diagnostic log (when "Keep diagnostic
+# logs" is on) is added at the end, with phone names, addresses and network names already masked.
 #   sh collect.sh [head-unit-ip[:port]]   ->  wireless-log-<time>.txt in the current folder
 set -eu
 serial=${1:-}
@@ -20,5 +21,10 @@ out=wireless-log-$(date +%Y%m%d-%H%M%S).txt
     done
     echo "== apply.log"; device "cat /data/local/crv-wcp/apply.log"
     echo "== helper events"; device "cat /data/data/com.crv.wcp/files/wireless.channel"
+    echo "== dashi diagnostic log (oldest first)"
+    # Newest few files only: the full 20 MB is too much to attach. Use tools/pull-logs.sh for all of it.
+    for f in $(device "ls /sdcard/crv-dash/logs" | grep '^dashi-.*\.log$' | tail -n 4); do
+        echo "-- $f"; device "cat /sdcard/crv-dash/logs/$f"
+    done
 } > "$out"
 echo "Saved $out"

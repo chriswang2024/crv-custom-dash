@@ -126,11 +126,15 @@ Dashi needs a rooted head unit and a way to install APKs. If you aren't familiar
 
 Use **Show demo** to preview the cluster card without CarPlay, or **Check setup** to run the checks again.
 
+## Diagnostic logs
+
+Dashi keeps a rolling log of up to 20 MB in `/sdcard/crv-dash/logs` on the head unit, so that a problem such as a failed wireless connection can be looked into after it happens. It records timings and states from the CarPlay, Bluetooth and Wi-Fi software, not the audio or your music. Bluetooth addresses, phone names and Wi-Fi names are masked as they are written, and lines that could hold a password or a song title are dropped. Nothing leaves the head unit unless you copy the files off and send them. Look through them before you post them. Turn **Keep diagnostic logs** off in Dashi to stop recording, or tap **Clear logs** to delete them.
+
 ## Updates
 
 Each push to `main` that changes the app builds a new [release](https://github.com/chriswang2024/crv-custom-dash/releases). Connect the head unit to Wi-Fi and tap **Update now** in Dashi to install the latest release. This needs root access.
 
-With **Update automatically** on, Dashi checks about 30 seconds after the car starts and retries once a minute if it can't reach GitHub, up to 10 attempts. It waits at least 10 minutes between successful checks and defers while experimental wireless CarPlay is active. Installing an update briefly restarts the cluster card. Automatic updates are off by default.
+With **Update automatically** on, Dashi checks about 30 seconds after the car starts and retries once a minute if it can't reach GitHub, up to 10 attempts. It waits at least 10 minutes between successful checks and defers while experimental wireless CarPlay is active. Installing an update briefly restarts the cluster card. Your settings are kept: a toggle that was on or off stays that way after an update. Automatic updates are off by default.
 
 Android only accepts an update signed with the same key as the installed app, so the button works if you installed the APK from a release. If you build your own, change the address in `Updater.java` to your fork and add your signing key as described in `.github/workflows/release.yml`.
 

@@ -58,6 +58,8 @@ public final class MainActivity extends Activity {
     private ToggleRow bubblesRow, climateRow;
     private ToggleRow wirelessRow;
     private ToggleRow autoRow;
+    private ToggleRow logsRow;
+    private TextView logsText, clearLogsButton;
     private StatusIcon setupIcon;
     private TextView setupText;
     private TextView demoButton;
@@ -89,6 +91,7 @@ public final class MainActivity extends Activity {
         reader = new Handler(readerThread.getLooper());
         // The background card runs on its own, so the car's ignition state can show it without this screen.
         if (CardSettings.needsService(this)) startService(new Intent(this, CardService.class));
+        LogService.sync(this);
 
         ui = new Ui(this);
         getWindow().setBackgroundDrawable(new ColorDrawable(Ui.BACKGROUND));
@@ -159,6 +162,7 @@ public final class MainActivity extends Activity {
         left.addView(headUnitCard(), cardParams());
         right.addView(setupCard(), cardParams());
         right.addView(updatesCard(), cardParams());
+        right.addView(diagnosticsCard(), cardParams());
 
         if (wide) {
             LinearLayout columns = new LinearLayout(this);
@@ -321,6 +325,31 @@ public final class MainActivity extends Activity {
         return card;
     }
 
+    private View diagnosticsCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.label("Diagnostics"));
+        logsRow = ui.toggle("Keep diagnostic logs", CardSettings.diagnostics(this));
+        logsRow.setHint("Keeps a rolling record of CarPlay and wireless activity, up to "
+                + LogRecorder.TOTAL_BYTES / 1048576 + " MB, in /sdcard/crv-dash/logs. It lets a problem be "
+                + "diagnosed after it has happened. Bluetooth addresses and your phone's name are masked, and "
+                + "nothing is sent anywhere. To report a bug, copy that folder.");
+        logsRow.setListener(checked -> {
+            CardSettings.setDiagnostics(this, checked);
+            LogService.sync(this);
+            refreshSettings();
+        });
+        card.addView(logsRow.view);
+        logsText = ui.text("", 14, Ui.MUTED);
+        logsText.setPadding(0, ui.dp(6), 0, 0);
+        card.addView(logsText);
+        clearLogsButton = ui.button("Clear logs", false, v -> {
+            LogService.clear();
+            refreshSettings();
+        });
+        card.addView(clearLogsButton, ui.spaced(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 12, 0, 0));
+        return card;
+    }
+
     private void setStatus(String text) {
         status.setText(text);
         status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
@@ -354,6 +383,7 @@ public final class MainActivity extends Activity {
         wirelessRow.setHint(wirelessHint);
 
         Ui.setTextIfChanged(updateText, Updater.status(this));
+        Ui.setTextIfChanged(logsText, (CardSettings.diagnostics(this) ? "Recording. " : "Off. ") + LogRecorder.summary());
         // Installing closes the app, which would interrupt these.
         Ui.enable(updateButton, !Updater.isBusy() && !testing && !StartupControl.wirelessBusy());
 

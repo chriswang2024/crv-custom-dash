@@ -2,7 +2,14 @@ package com.crv.dash;
 
 import android.content.Context;
 
-/** Independent startup choices, stored in the head unit's private app data. */
+/**
+ * Independent startup choices, stored in the head unit's private app data.
+ *
+ * An update installs over the app (pm install -r), which keeps this data, so every choice survives it. That holds
+ * only while the file name, the keys and their types stay as they are: renaming one, or changing its type, silently
+ * resets that choice to its default for everyone who updates. Add a new key instead, and read the old one as the
+ * fallback.
+ */
 final class CardSettings {
     private static final String PREFERENCES = "crv-dash";
     private static final String KEY_ENABLED = "card_enabled";
@@ -15,6 +22,8 @@ final class CardSettings {
     private static final String KEY_LAST_CHECK = "auto_update_checked";
     private static final String KEY_SETUP_SEEN = "setup_seen";
     private static final String KEY_SETUP_RESULT = "setup_result";
+    private static final String KEY_DIAGNOSTICS = "diagnostic_logs";
+    private static final String KEY_LOG_SALT = "log_salt";
 
     private CardSettings() {
     }
@@ -115,6 +124,30 @@ final class CardSettings {
 
     static void setSetupResult(Context context, int result) {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putInt(KEY_SETUP_RESULT, result).apply();
+    }
+
+    /**
+     * On unless switched off: a rolling record of CarPlay and wireless activity kept on the head unit, so that a
+     * problem can be diagnosed after it has happened. It does not need the card or wireless to be on.
+     */
+    static boolean diagnostics(Context context) {
+        return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(KEY_DIAGNOSTICS, true);
+    }
+
+    static void setDiagnostics(Context context, boolean enabled) {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_DIAGNOSTICS, enabled).apply();
+    }
+
+    /** Random text made once per install, so that masked Bluetooth addresses cannot be worked back to the address. */
+    static String logSalt(Context context) {
+        android.content.SharedPreferences saved = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
+        String salt = saved.getString(KEY_LOG_SALT, null);
+        if (salt == null) {
+            salt = Long.toHexString(new java.security.SecureRandom().nextLong());
+            saved.edit().putString(KEY_LOG_SALT, salt).apply();
+        }
+        return salt;
     }
 
     static boolean needsService(Context context) {

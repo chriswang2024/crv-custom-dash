@@ -90,6 +90,7 @@ public final class CardService extends Service {
     public void onCreate() {
         super.onCreate();
         IgnitionReader.append(System.currentTimeMillis() + " service created");
+        LogService.sync(this);
         startup = new StartupControl(this);
         ignition = new IgnitionReader(this, () -> main.post(this::reconcile));
         page = new ClusterPageReader(this, this::reconcile);
