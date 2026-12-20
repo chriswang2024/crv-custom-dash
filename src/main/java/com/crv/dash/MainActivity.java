@@ -55,7 +55,6 @@ public final class MainActivity extends Activity {
     private TextView albumText;
     private ToggleRow cardRow;
     private ToggleRow feedbackRow;
-    private ToggleRow bubblesRow, climateRow;
     private ToggleRow wirelessRow;
     private ToggleRow autoRow;
     private ToggleRow logsRow;
@@ -209,19 +208,33 @@ public final class MainActivity extends Activity {
     private View headUnitCard() {
         LinearLayout card = ui.card();
         card.addView(ui.label("Head unit"));
-        bubblesRow = ui.toggle("Climate and volume bubbles", CardSettings.bubbles(this));
+        ToggleRow bubblesRow = ui.toggle("Climate and volume bubbles", CardSettings.bubbles(this));
+        bubblesRow.setHint("Turn on to enable fan, temperature, and volume changes showing as small bubbles at the "
+                + "bottom of the screen. This disables the factory bar that covers the top of CarPlay whenever a "
+                + "volume change, temperature change, or fan speed change occurs.");
         card.addView(bubblesRow.view);
         bubblesRow.setListener(checked -> {
             CardSettings.setBubbles(this, checked);
             settingsChanged();
         });
         card.addView(ui.divider());
-        climateRow = ui.toggle("Climate screen", CardSettings.climate(this));
+        ToggleRow climateRow = ui.toggle("Climate screen", CardSettings.climate(this));
+        climateRow.setHint("Turn on to enable redrawing the factory climate screen with a new look.");
         card.addView(climateRow.view);
         climateRow.setListener(checked -> {
             CardSettings.setClimate(this, checked);
             settingsChanged();
         });
+        card.addView(ui.divider());
+        ToggleRow jam = ui.toggle("Enlarge Spotify Jam QR code", CardSettings.jamQr(this));
+        jam.setHint("Turn on to enable enlarging the Spotify Jam QR code while using CarPlay. While using Spotify "
+                + "with CarPlay, if you are in the Spotify “Queue and Jam” screen, tapping the Jam QR code will "
+                + "enlarge it, and tapping outside of the QR code dismisses the enlarged QR code.");
+        jam.setListener(checked -> {
+            CardSettings.setJamQr(this, checked);
+            settingsChanged();
+        });
+        card.addView(jam.view);
         return card;
     }
 
@@ -230,7 +243,7 @@ public final class MainActivity extends Activity {
         card.addView(ui.label("Cluster"));
 
         cardRow = ui.toggle("Show card at car start", CardSettings.isEnabled(this));
-        cardRow.setHint("Turn on to enable Dashi automatically in the car's instrument cluster each time the car starts.");
+        cardRow.setHint("Turn on to enable Dashi automatically in the instrument cluster each time the car starts.");
         card.addView(cardRow.view);
         card.addView(ui.divider());
         feedbackRow = ui.toggle("Track and volume changes", CardSettings.feedback(this));
@@ -316,7 +329,7 @@ public final class MainActivity extends Activity {
         card.addView(updateButton, ui.spaced(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 14, 0, 6));
         card.addView(ui.divider());
         autoRow = ui.toggle("Update automatically", CardSettings.autoUpdate(this));
-        autoRow.setHint("Checks when the car starts and Wi-Fi is available, then installs and restarts the card.");
+        autoRow.setHint("Turn on to allow Dashi to check for updates each time the car starts.");
         autoRow.setListener(checked -> {
             CardSettings.setAutoUpdate(this, checked);
             settingsChanged();
@@ -329,10 +342,8 @@ public final class MainActivity extends Activity {
         LinearLayout card = ui.card();
         card.addView(ui.label("Diagnostics"));
         logsRow = ui.toggle("Keep diagnostic logs", CardSettings.diagnostics(this));
-        logsRow.setHint("Keeps a rolling record of CarPlay and wireless activity, up to "
-                + LogRecorder.TOTAL_BYTES / 1048576 + " MB, in /sdcard/crv-dash/logs. It lets a problem be "
-                + "diagnosed after it has happened. Bluetooth addresses and your phone's name are masked, and "
-                + "nothing is sent anywhere. To report a bug, copy that folder.");
+        logsRow.setHint("Turn on to allow Dashi to keep " + LogRecorder.TOTAL_BYTES / 1048576
+                + " MB of anonymous diagnostic logs in /sdcard/crv-dash/logs to help with Dashi development and bug reporting.");
         logsRow.setListener(checked -> {
             CardSettings.setDiagnostics(this, checked);
             LogService.sync(this);
@@ -377,44 +388,29 @@ public final class MainActivity extends Activity {
             wirelessStatus = "Could not restore Wired CarPlay. Switch off and check the receiver.";
         else if ("wired".equals(state)) wirelessStatus = "Wireless CarPlay could not start. Wired CarPlay is available.";
         else wirelessStatus = "Enabling Wireless CarPlay…";
-        String wirelessHint = "EXPERIMENTAL. Takes over the head unit's Wi-Fi while CarPlay runs, so Wi-Fi ADB "
-                + "disconnects. Needs the wireless components from the README. Wired CarPlay stays available.\n"
-                + wirelessStatus;
-        wirelessRow.setHint(wirelessHint);
+        wirelessRow.setHint("EXPERIMENTAL, WORKING BUT NOT 100% STABLE. Turn on to enable Wireless CarPlay. "
+                + "Uses the head unit’s Wi-Fi radio, so ADB over Wi-Fi will be disabled while Wireless CarPlay is on.\n"
+                + "Status: " + wirelessStatus);
 
         Ui.setTextIfChanged(updateText, Updater.status(this));
-        Ui.setTextIfChanged(logsText, (CardSettings.diagnostics(this) ? "Recording. " : "Off. ") + LogRecorder.summary());
+        Ui.setTextIfChanged(logsText, (CardSettings.diagnostics(this) ? "Status: Logging is on. "
+                : "Status: Logging is off. ") + LogRecorder.summary());
         // Installing closes the app, which would interrupt these.
         Ui.enable(updateButton, !Updater.isBusy() && !testing && !StartupControl.wirelessBusy());
 
         boolean card = CardSettings.isEnabled(this);
         feedbackRow.setEnabled(card && StartupControl.hasFeedback());
-        String feedbackHint;
-        if (!card) feedbackHint = "Dashi is off. The factory overlays are handling volume changes and skips from the "
+        String feedbackStatus;
+        if (!card) feedbackStatus = "Dashi is off. The factory overlays are handling volume changes and skips from the "
                 + "steering wheel buttons.";
         else if (!StartupControl.hasFeedback() || !CardSettings.feedback(this))
-            feedbackHint = "The factory overlays are handling volume changes and skips from the steering wheel "
+            feedbackStatus = "The factory overlays are handling volume changes and skips from the steering wheel "
                     + "buttons. Select Navigation on the cluster to see Dashi.";
         else if (StartupControl.feedbackActive())
-            feedbackHint = "Dashi is now handling volume changes and skips from the steering wheel buttons.";
-        else feedbackHint = "While parked, select Navigation and leave the buttons idle for a few seconds.";
-        feedbackRow.setHint("Turn on to suppress the factory volume and skip track overlay. Volume changes and track "
-                + "skips will show on Dashi instead. Keep off if you would like the factory volume change and skip "
-                + "track to overlay on top of Dashi.\n" + feedbackHint);
-
-        bubblesRow.setHint(CardSettings.bubbles(this)
-                ? "While CarPlay is showing, fan, temperature and volume changes appear as small bubbles at the "
-                    + "bottom of the screen. The factory bar that covers the top of CarPlay is switched off, and it "
-                    + "returns by itself when you leave CarPlay, turn this off or Dashi stops."
-                : "Turn on to replace the factory fan, temperature and volume bar, which covers the top of CarPlay "
-                    + "and hides turn directions, with small bubbles at the bottom of the screen. Only affects "
-                    + "CarPlay.");
-
-        climateRow.setHint(CardSettings.climate(this)
-                ? "The factory climate screen is redrawn with a newer look. Touches still go to the factory controls, "
-                    + "so they work as before. Works with or without CarPlay."
-                : "Turn on to redraw the factory climate screen with a newer look. Touches still go to the factory "
-                    + "controls underneath.");
+            feedbackStatus = "Dashi is now handling volume changes and skips from the steering wheel buttons.";
+        else feedbackStatus = "While parked, select Navigation and leave the buttons idle for a few seconds.";
+        feedbackRow.setHint("Turn on to suppress the factory volume and skip track overlay and show volume changes "
+                + "and track skips on Dashi instead.\nStatus: " + feedbackStatus);
 
         int found = CardSettings.setupResult(this);
         if (SetupCheck.isRunning()) {

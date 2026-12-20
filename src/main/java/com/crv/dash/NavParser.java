@@ -205,7 +205,7 @@ final class NavParser {
      * Best normalized correlation of the label over a range of top-left positions. The sign is ignored, so
      * dark text on a light card matches too. Positions are first screened on every third pixel.
      */
-    double match(byte[] rgba, int offset, Gray label, int fromX, int toX, int fromY, int toY) {
+    static double match(byte[] rgba, int offset, Gray label, int fromX, int toX, int fromY, int toY) {
         int windowWidth = toX - fromX + label.width;
         int windowHeight = toY - fromY + label.height;
         int[] window = new int[windowWidth * windowHeight];

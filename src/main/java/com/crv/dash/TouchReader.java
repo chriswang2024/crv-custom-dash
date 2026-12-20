@@ -15,19 +15,31 @@ import java.io.IOException;
 final class TouchReader {
     interface Listener {
         /** Called on the reading thread. */
-        void onDown(int x, int y);
+        void onTouch(int x, int y);
+    }
+
+    interface TapListener {
+        /** Called on the reading thread after a short press is released. */
+        void onTap(int x, int y, long downAt);
     }
 
     private static final String TAG = "CrvTouch";
     private static final String SU = "/system/xbin/su";
     private static final String DEVICE_NAME = "uinput4lvds";
+    private static final long MAX_TAP_MS = 350;
 
-    private final Listener listener;
+    private final Listener pressListener;
+    private final TapListener tapListener;
     private Process process;
     private boolean running;
 
-    TouchReader(Listener listener) {
-        this.listener = listener;
+    TouchReader(Listener pressListener) {
+        this(pressListener, null);
+    }
+
+    TouchReader(Listener pressListener, TapListener tapListener) {
+        this.pressListener = pressListener;
+        this.tapListener = tapListener;
     }
 
     synchronized void start() {
@@ -55,12 +67,19 @@ final class TouchReader {
             DataInputStream events = new DataInputStream(mine.getInputStream());
             byte[] event = new byte[16]; // time (8), type (2), code (2), value (4), little endian
             TouchPresses presses = new TouchPresses();
+            long landedAt = 0;
             while (true) {
                 events.readFully(event);
                 int type = (event[8] & 0xff) | (event[9] & 0xff) << 8;
                 int code = (event[10] & 0xff) | (event[11] & 0xff) << 8;
-                int value = (event[12] & 0xff) | (event[13] & 0xff) << 8 | (event[14] & 0xff) << 16 | event[15] << 24;
-                if (presses.add(type, code, value)) listener.onDown(presses.x, presses.y);
+                int value = intAt(event, 12);
+                if (presses.add(type, code, value)) {
+                    landedAt = eventTime(event);
+                    if (pressListener != null) pressListener.onTouch(presses.x, presses.y);
+                } else if (presses.tapped && tapListener != null
+                        && eventTime(event) - landedAt <= MAX_TAP_MS) {
+                    tapListener.onTap(presses.startX, presses.startY, landedAt);
+                }
             }
         } catch (IOException ended) {
             synchronized (this) {
@@ -70,6 +89,16 @@ final class TouchReader {
         } finally {
             if (mine != null) mine.destroy();
         }
+    }
+
+    private static long eventTime(byte[] event) {
+        // uinput4lvds reports monotonic time, matching Android's touch times and uptime clock.
+        return (intAt(event, 0) & 0xffffffffL) * 1000 + (intAt(event, 4) & 0xffffffffL) / 1000;
+    }
+
+    private static int intAt(byte[] bytes, int offset) {
+        return (bytes[offset] & 0xff) | (bytes[offset + 1] & 0xff) << 8
+                | (bytes[offset + 2] & 0xff) << 16 | bytes[offset + 3] << 24;
     }
 
     private static String device() throws IOException {

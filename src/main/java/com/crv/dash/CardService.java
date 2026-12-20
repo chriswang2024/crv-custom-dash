@@ -62,6 +62,7 @@ public final class CardService extends Service {
     private boolean destroyed, reading;
     private SongReader songs;
     private NavReader navigation;
+    private JamOverlay jam;
     private SongReader.Song track;
     private NavCard navCard;
     private Presentation presentation;
@@ -95,12 +96,13 @@ public final class CardService extends Service {
         ignition = new IgnitionReader(this, () -> main.post(this::reconcile));
         page = new ClusterPageReader(this, this::reconcile);
         songs = new SongReader(this);
+        jam = new JamOverlay(this, () -> navigation.captureAfterTap());
         navigation = new NavReader(this, card -> main.post(() -> {
             // A result already on its way when the card was hidden must not come back later.
             if (presentation == null) return;
             navCard = card;
             render();
-        }));
+        }), jam);
         bubbles = new HeadUnitBubbles(this, navigation::hold);
         // A ban left behind by an earlier crash would keep the factory bar off.
         bubbles.recover();
@@ -131,6 +133,8 @@ public final class CardService extends Service {
         startup.feedback(false, false, false);
         page.stop();
         hide();
+        navigation.stop();
+        jam.setEnabled(false);
         climate.stop();
         bubbles.stop();
         ignition.stop();
@@ -166,6 +170,8 @@ public final class CardService extends Service {
         int state = ignition.state();
         boolean card = CardSettings.isEnabled(this);
         boolean wireless = CardSettings.wireless(this);
+        boolean showJam = state > 0 && CardSettings.jamQr(this);
+        jam.setEnabled(showJam);
         trackIgnition(state);
         bubbles.update(CardSettings.bubbles(this) && state > 0);
         climate.update(CardSettings.climate(this) && state > 0);
@@ -175,6 +181,7 @@ public final class CardService extends Service {
             startup.feedback(card && CardSettings.feedback(this), false, false);
             page.stop();
             hide();
+            navigation.update(false, showJam);
             if (buttons != null) {
                 buttons.stop();
                 buttons = null;
@@ -192,6 +199,7 @@ public final class CardService extends Service {
         }
         if (presentation != null && !presentation.isShowing()) hide();
         if (presentation == null) show();
+        navigation.update(presentation != null, showJam);
         if (view != null) {
             // The view includes the opaque page cover. Yield it during interruptions and page changes.
             view.setVisibility(page.isNavigation() ? android.view.View.VISIBLE : android.view.View.INVISIBLE);
@@ -256,13 +264,11 @@ public final class CardService extends Service {
         }
         presentation = candidate;
         view = content;
-        navigation.start();
         IgnitionReader.append(System.currentTimeMillis() + " card shown");
     }
 
     private void hide() {
         if (presentation == null) return;
-        navigation.stop();
         navCard = null;
         presentation.dismiss();
         presentation = null;

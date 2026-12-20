@@ -17,7 +17,7 @@ import java.io.InputStream;
 import java.util.List;
 
 /**
- * Watches the CarPlay screen for the Apple Maps direction banner while CarPlay is in front.
+ * Shares one capture of the foreground CarPlay screen between the Maps banner and Spotify Jam.
  *
  * Each pass takes one raw frame with the system's screencap tool, run through su because an ordinary app
  * may not capture the screen. The command is fixed and only reads. Frames stay in memory: nothing is
@@ -33,6 +33,7 @@ final class NavReader {
     private static final String CARPLAY_PACKAGE = "com.mitsubishielectric.ada.app.carplay";
     private static final String SU = "/system/xbin/su";
     private static final long INTERVAL_MS = 600;
+    private static final long TAP_RETRY_MS = 80;
     private static final long IDLE_MS = 1500;
     private static final long FAILED_MS = 15_000;
     // A banner stays through a brief miss (an animation, a popup), then is removed.
@@ -45,12 +46,15 @@ final class NavReader {
 
     private final Context context;
     private final Listener listener;
-    private final byte[] frame = new byte[HEADER + NavParser.FRAME_WIDTH * NavParser.FRAME_HEIGHT * 4];
+    private final JamOverlay jam;
     private NavParser parser;
+    private JamParser jamParser;
     private HandlerThread thread;
     private Handler handler;
+    private CapturePass capturePass;
     private Handler watchdog;
     private volatile boolean running;
+    private volatile boolean readNavigation, readJam;
     private int shownSignature;
     private boolean shown;
     private long lastSeen;
@@ -58,12 +62,20 @@ final class NavReader {
     private volatile long holdUntil;
     private int failures;
 
-    NavReader(Context context, Listener listener) {
+    NavReader(Context context, Listener listener, JamOverlay jam) {
         this.context = context.getApplicationContext();
         this.listener = listener;
+        this.jam = jam;
     }
 
-    void start() {
+    void update(boolean readNavigation, boolean readJam) {
+        this.readNavigation = readNavigation;
+        this.readJam = readJam;
+        if (readNavigation || readJam) start();
+        else stop();
+    }
+
+    private void start() {
         if (running) return;
         running = true;
         shown = false;
@@ -73,7 +85,19 @@ final class NavReader {
         thread = new HandlerThread("nav-capture");
         thread.start();
         handler = new Handler(thread.getLooper());
-        handler.post(pass);
+        capturePass = new CapturePass();
+        handler.post(capturePass);
+    }
+
+    void captureAfterTap() {
+        if (!running) return;
+        Handler worker = handler;
+        CapturePass pass = capturePass;
+        worker.post(() -> {
+            if (!onCurrentThread() || jam.pendingTap() == null) return;
+            worker.removeCallbacks(pass);
+            pass.run();
+        });
     }
 
     /**
@@ -91,44 +115,69 @@ final class NavReader {
         thread.quit();
     }
 
-    private final Runnable pass = new Runnable() {
+    private final class CapturePass implements Runnable {
+        private final byte[] frame = new byte[HEADER + NavParser.FRAME_WIDTH * NavParser.FRAME_HEIGHT * 4];
+
         @Override public void run() {
             if (!onCurrentThread()) return; // left over from before a stop
             long delay = INTERVAL_MS;
             try {
+                if (!readNavigation) publish(null);
                 if (!carPlayInFront(context)) {
                     publish(null);
+                    if (readJam) jam.leaveCarPlay();
                     delay = IDLE_MS;
-                } else if (SystemClock.elapsedRealtime() < holdUntil) {
-                    lastSeen = SystemClock.elapsedRealtime();
                 } else {
-                    if (parser == null) parser = createParser(context);
-                    capture(frame, watchdog);
-                    failures = 0;
-                    NavParser.Banner banner = parser.parse(frame, HEADER);
-                    long now = SystemClock.elapsedRealtime();
-                    if (banner == NavParser.Banner.COVERED) {
-                        if (coveredSince == 0) coveredSince = now;
-                        if (now - coveredSince < COVERED_MS) lastSeen = now;
-                        else publish(null);
-                    } else if (banner != null) {
-                        coveredSince = 0;
-                        lastSeen = now;
-                        publish(banner);
-                    } else if (now - lastSeen > KEEP_MS) {
-                        publish(null);
-                    }
+                    readScreen(frame);
                 }
             } catch (IOException | RuntimeException error) {
+                if (!onCurrentThread()) return;
+                if (readJam) jam.publish(jam.revision(), null, null);
                 if (failures++ == 0) Log.w(TAG, "Could not read the CarPlay screen", error);
                 if (failures >= 3) {
                     publish(null);
                     delay = FAILED_MS;
                 }
             }
+            if (readJam && jam.pendingTap() != null) delay = Math.min(delay, TAP_RETRY_MS);
             if (onCurrentThread()) handler.postDelayed(this, delay);
         }
-    };
+    }
+
+    private void readScreen(byte[] frame) throws IOException {
+        boolean expanded = readJam && jam.isExpanded();
+        boolean holdingNav = expanded || SystemClock.elapsedRealtime() < holdUntil;
+        if (readNavigation && holdingNav) lastSeen = SystemClock.elapsedRealtime();
+        if (expanded || (!readJam && (!readNavigation || holdingNav))) return;
+
+        int jamRevision = jam.revision();
+        JamOverlay.Tap tap = readJam ? jam.pendingTap() : null;
+        capture(frame, watchdog);
+        if (!onCurrentThread()) return;
+        failures = 0;
+        if (readJam) {
+            if (jamParser == null) jamParser = new JamParser(label(context, "spotify/queue-and-jam.png"));
+            jam.publish(jamRevision, jamParser.parse(frame, HEADER), tap);
+        }
+        if (readNavigation && !holdingNav) readBanner(frame);
+    }
+
+    private void readBanner(byte[] frame) throws IOException {
+        if (parser == null) parser = createParser(context);
+        NavParser.Banner banner = parser.parse(frame, HEADER);
+        long now = SystemClock.elapsedRealtime();
+        if (banner == NavParser.Banner.COVERED) {
+            if (coveredSince == 0) coveredSince = now;
+            if (now - coveredSince < COVERED_MS) lastSeen = now;
+            else publish(null);
+        } else if (banner != null) {
+            coveredSince = 0;
+            lastSeen = now;
+            publish(banner);
+        } else if (now - lastSeen > KEEP_MS) {
+            publish(null);
+        }
+    }
 
     private boolean onCurrentThread() {
         return running && Thread.currentThread() == thread;
