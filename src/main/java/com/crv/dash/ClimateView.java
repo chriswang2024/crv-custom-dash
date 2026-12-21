@@ -58,6 +58,7 @@ final class ClimateView extends View {
 
     private ClimateState state;
     private String passenger, driver, clock = "";
+    private long clockSecond = -1;
     // Each glides toward its target: 0 is off and 1 is on, except acAt (0 On, 1 Off) and fanAt (steps).
     private float acAt, acLit, fanAt, fanLit, volumeLit, volumeAt, passengerLit, driverLit;
     private final float[] modeLit = new float[4];
@@ -146,7 +147,11 @@ final class ClimateView extends View {
     }
 
     void updateClock() {
-        String now = DateFormat.format(DateFormat.is24HourFormat(getContext()) ? "kk:mm" : "h:mm", new Date())
+        // The foreground watch runs every 50 ms. Check for clock and time-format changes once a second.
+        long millis = System.currentTimeMillis();
+        if (millis / 1000 == clockSecond) return;
+        clockSecond = millis / 1000;
+        String now = DateFormat.format(DateFormat.is24HourFormat(getContext()) ? "kk:mm" : "h:mm", new Date(millis))
                 .toString();
         if (now.equals(clock)) return;
         clock = now;

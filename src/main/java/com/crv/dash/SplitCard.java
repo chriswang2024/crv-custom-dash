@@ -94,8 +94,6 @@ final class SplitCard {
     private BitmapShader artShader;
     // Also true while an empty square keeps the place of artwork that has not arrived.
     private boolean showArt;
-    private int positionSeconds = -1;
-    private int durationSeconds = -1;
 
     SplitCard(Typeface face) {
         background.setColor(0xff000000);
@@ -113,7 +111,7 @@ final class SplitCard {
         paint.setTypeface(face);
     }
 
-    void setData(SongReader.Song song, NavCard card, boolean artSpace) {
+    void setData(SongReader.Song song, NavCard card, boolean artSpace, boolean layoutChanged) {
         nav = card;
         showArt = artSpace;
         Bitmap next = song == null || song.artwork == null || song.artwork.isRecycled() ? null : song.artwork;
@@ -121,12 +119,11 @@ final class SplitCard {
             artwork = next;
             artShader = artwork == null ? null : createArtShader(artwork);
         }
+        if (!layoutChanged) return;
         float width = MUSIC_RIGHT - textLeft();
         String name = song == null ? "" : clean(song.title);
         artist = ellipsize(song == null ? "" : clean(song.artist), artistPaint, width);
         fitTitle(name, width);
-        positionSeconds = song == null ? -1 : song.positionSeconds;
-        durationSeconds = song == null ? -1 : song.durationSeconds;
     }
 
     /** Picks the largest size at which the whole name fits, then splits it into lines. */
@@ -159,13 +156,13 @@ final class SplitCard {
         return showArt ? TEXT_LEFT_WITH_ART : MUSIC_LEFT;
     }
 
-    void draw(Canvas canvas, VolumeRow volume, SkipMotion skip) {
+    void draw(Canvas canvas, VolumeRow volume, SkipMotion skip, PlaybackProgress progress) {
         if (nav == null) return;
         canvas.drawRoundRect(new RectF(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM), RADIUS, RADIUS,
                 background);
         drawNavigation(canvas);
         if (!skip.drawSong(canvas)) drawSong(canvas);
-        drawProgress(canvas, volume, skip);
+        drawProgress(canvas, volume, skip, progress);
     }
 
     private void drawNavigation(Canvas canvas) {
@@ -272,13 +269,14 @@ final class SplitCard {
         if (!artist.isEmpty()) canvas.drawText(artist, left, baseline + size * DESCENT + ARTIST_DROP, artistPaint);
     }
 
-    private void drawProgress(Canvas canvas, VolumeRow volume, SkipMotion skip) {
+    private void drawProgress(Canvas canvas, VolumeRow volume, SkipMotion skip, PlaybackProgress progress) {
         int alpha = volume.draw(canvas, MUSIC_LEFT, MUSIC_RIGHT, (BAR_TOP + BAR_BOTTOM) / 2, 34);
         if (alpha == 0) return;
-        String position = formatTime(positionSeconds);
-        String duration = formatTime(durationSeconds);
+        String position = progress.positionText();
+        String duration = progress.durationText();
+        float durationWidth = timePaint.measureText(duration);
         float barLeft = MUSIC_LEFT + timePaint.measureText(position) + TIME_GAP;
-        float barRight = MUSIC_RIGHT - timePaint.measureText(duration) - TIME_GAP;
+        float barRight = MUSIC_RIGHT - durationWidth - TIME_GAP;
         alpha = alpha * skip.drawRow(canvas, position, duration, MUSIC_LEFT, MUSIC_RIGHT, barLeft, barRight,
                 BAR_TOP, BAR_BOTTOM, TIME_BASELINE, timePaint) / 255;
         timePaint.setTextAlign(Paint.Align.LEFT);
@@ -287,11 +285,11 @@ final class SplitCard {
         trackPaint.setAlpha(alpha);
         progressPaint.setAlpha(alpha);
         canvas.drawText(position, MUSIC_LEFT, TIME_BASELINE, timePaint);
-        canvas.drawText(duration, MUSIC_RIGHT - timePaint.measureText(duration), TIME_BASELINE, timePaint);
+        canvas.drawText(duration, MUSIC_RIGHT - durationWidth, TIME_BASELINE, timePaint);
         canvas.drawRoundRect(new RectF(barLeft, BAR_TOP, barRight, BAR_BOTTOM), 2.5f, 2.5f, trackPaint);
-        if (durationSeconds > 0 && positionSeconds >= 0) {
-            float progress = Math.min(1f, (float) positionSeconds / durationSeconds);
-            canvas.drawRoundRect(new RectF(barLeft, BAR_TOP, barLeft + (barRight - barLeft) * progress, BAR_BOTTOM),
+        float fraction = progress.fraction();
+        if (fraction > 0) {
+            canvas.drawRoundRect(new RectF(barLeft, BAR_TOP, barLeft + (barRight - barLeft) * fraction, BAR_BOTTOM),
                     2.5f, 2.5f, progressPaint);
         }
     }
@@ -337,16 +335,5 @@ final class SplitCard {
 
     private static String clean(String value) {
         return value == null ? "" : value.replace('\n', ' ').replace('\r', ' ').trim();
-    }
-
-    private static String formatTime(int seconds) {
-        if (seconds < 0) return "--:--";
-        int hours = seconds / 3600;
-        int minutes = (seconds / 60) % 60;
-        int remainder = seconds % 60;
-        if (hours > 0) {
-            return String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, remainder);
-        }
-        return String.format(java.util.Locale.US, "%d:%02d", minutes, remainder);
     }
 }

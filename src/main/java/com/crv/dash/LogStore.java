@@ -1,10 +1,9 @@
 package com.crv.dash;
 
-import java.io.BufferedWriter;
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.OutputStreamWriter;
 import java.io.RandomAccessFile;
 import java.nio.charset.Charset;
 import java.text.SimpleDateFormat;
@@ -27,8 +26,7 @@ final class LogStore {
 
     private final File folder;
     private final long totalBytes, segmentBytes;
-    private BufferedWriter writer;
-    private File current;
+    private BufferedOutputStream writer;
     private long currentBytes;
     private int next;
     private boolean wanted, dropping;
@@ -55,11 +53,12 @@ final class LogStore {
     synchronized void write(String line) {
         if (writer == null && !reopen()) return;
         try {
-            byte[] bytes = (line + "\n").getBytes(UTF8);
-            if (currentBytes + bytes.length > segmentBytes && !rollOver(null)) return;
-            writer.write(line);
+            // Write the same UTF-8 bytes we counted for rotation.
+            byte[] bytes = line.getBytes(UTF8);
+            if (currentBytes + bytes.length + 1 > segmentBytes && !rollOver(null)) return;
+            writer.write(bytes);
             writer.write('\n');
-            currentBytes += bytes.length;
+            currentBytes += bytes.length + 1;
         } catch (IOException failed) {
             closeQuietly();
         }
@@ -99,7 +98,6 @@ final class LogStore {
             }
         }
         writer = null;
-        current = null;
     }
 
     /** Deletes every log file. A file being written is reopened empty, so recording carries on. */
@@ -124,7 +122,8 @@ final class LogStore {
     /** Size in bytes and number of files now in the folder. */
     long[] usage() {
         long total = 0;
-        File[] files = segments();
+        // Settings polls this every second. It only needs the count and sizes.
+        File[] files = listSegments();
         for (File file : files) total += file.length();
         return new long[] {total, files.length};
     }
@@ -141,13 +140,13 @@ final class LogStore {
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
         File file = new File(folder, String.format(Locale.US, "%s%06d-%s%s", PREFIX, next++, stamp, SUFFIX));
         try {
-            writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file, true), UTF8), 16 * 1024);
-            current = file;
+            writer = new BufferedOutputStream(new FileOutputStream(file, true), 16 * 1024);
             currentBytes = file.length();
             if (header != null) {
-                writer.write(header);
+                byte[] bytes = header.getBytes(UTF8);
+                writer.write(bytes);
                 writer.write('\n');
-                currentBytes += header.getBytes(UTF8).length + 1;
+                currentBytes += bytes.length + 1;
             }
             return true;
         } catch (IOException failed) {
@@ -180,9 +179,13 @@ final class LogStore {
         writer = null;
     }
 
-    private File[] segments() {
+    private File[] listSegments() {
         File[] files = folder.listFiles((dir, name) -> name.startsWith(PREFIX) && name.endsWith(SUFFIX));
-        if (files == null) return new File[0];
+        return files == null ? new File[0] : files;
+    }
+
+    private File[] segments() {
+        File[] files = listSegments();
         Arrays.sort(files, new Comparator<File>() {
             @Override public int compare(File a, File b) {
                 int left = number(a), right = number(b);
@@ -211,7 +214,8 @@ final class LogStore {
             String[] lines = new String(tail, UTF8).split("\n");
             for (int i = lines.length - 1; i >= 0; i--) {
                 LogFilter.Entry entry = LogFilter.parse(lines[i]);
-                if (entry != null) return entry.time;
+                // The independent sampler can be ahead of logcat and always includes a year.
+                if (entry != null && !"CrvSample".equals(entry.tag)) return entry.time;
             }
         } catch (IOException unreadable) {
             // No usable time from this file.

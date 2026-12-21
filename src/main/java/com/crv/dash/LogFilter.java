@@ -40,6 +40,7 @@ final class LogFilter {
 
     private static final Pattern MCS_COMPONENT = Pattern.compile("\\[(DMEDIA_[A-Z0-9_]+|DPORT_[A-Z0-9_]+)\\s*:");
     private static final Pattern FAILED = Pattern.compile("(?i)fail|error|timeout|timed out|died|crash|fatal|denied");
+    private static final Pattern NUMBER = Pattern.compile("0x[0-9a-fA-F]+|[0-9]+");
 
     private LogFilter() {
     }
@@ -124,6 +125,6 @@ final class LogFilter {
     /** What makes two lines "the same message" for the rate limit: the text with its numbers removed. */
     static String key(Entry entry) {
         String text = entry.message.length() > 120 ? entry.message.substring(0, 120) : entry.message;
-        return entry.tag + ' ' + text.replaceAll("0x[0-9a-fA-F]+|[0-9]+", "#");
+        return entry.tag + ' ' + NUMBER.matcher(text).replaceAll("#");
     }
 }

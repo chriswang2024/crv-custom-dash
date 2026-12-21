@@ -31,7 +31,6 @@ final class LogThrottle {
         if (entry == null) {
             if (seen.size() >= MAX_KEYS) {
                 flushAll(out);
-                seen.clear();
             }
             entry = new Seen();
             entry.windowStart = nowMs;
@@ -64,6 +63,11 @@ final class LogThrottle {
     /** Writes every pending summary now, as when the recorder stops. */
     void flushAll(List<String> out) {
         for (Seen entry : seen.values()) summarize(entry, out);
+        clear();
+    }
+
+    /** A user clearing the log also discards any lines waiting to be summarized. */
+    void clear() {
         seen.clear();
     }
 

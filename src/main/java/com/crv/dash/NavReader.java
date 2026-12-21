@@ -24,7 +24,7 @@ import java.util.List;
  * saved or sent anywhere.
  */
 final class NavReader {
-    /** Receives changes on the capture thread. A null card means there is no banner to show. */
+    /** Receives changes on the main thread. A null card means there is no banner to show. */
     interface Listener {
         void onNavChanged(NavCard card);
     }
@@ -49,53 +49,46 @@ final class NavReader {
     private final JamOverlay jam;
     private NavParser parser;
     private JamParser jamParser;
+    private final Handler main;
     private HandlerThread thread;
     private Handler handler;
-    private CapturePass capturePass;
-    private Handler watchdog;
-    private volatile boolean running;
-    private volatile boolean readNavigation, readJam;
-    private int shownSignature;
-    private boolean shown;
-    private long lastSeen;
-    private long coveredSince;
+    private volatile CapturePass capturePass;
+    private volatile boolean readJam;
     private volatile long holdUntil;
-    private int failures;
 
     NavReader(Context context, Listener listener, JamOverlay jam) {
         this.context = context.getApplicationContext();
         this.listener = listener;
         this.jam = jam;
+        main = new Handler(context.getMainLooper());
     }
 
     void update(boolean readNavigation, boolean readJam) {
-        this.readNavigation = readNavigation;
         this.readJam = readJam;
-        if (readNavigation || readJam) start();
-        else stop();
-    }
-
-    private void start() {
-        if (running) return;
-        running = true;
-        shown = false;
-        coveredSince = 0;
-        failures = 0;
-        watchdog = new Handler(context.getMainLooper());
-        thread = new HandlerThread("nav-capture");
-        thread.start();
-        handler = new Handler(thread.getLooper());
-        capturePass = new CapturePass();
+        if (!readNavigation && !readJam) {
+            stop();
+            return;
+        }
+        // Jam can keep capture running across closing and reopening the cluster. A new display needs
+        // its own first result even when the maneuver has not changed.
+        if (capturePass != null && capturePass.readNavigation == readNavigation) return;
+        if (capturePass == null) {
+            thread = new HandlerThread("nav-capture");
+            thread.start();
+            handler = new Handler(thread.getLooper());
+        } else {
+            handler.removeCallbacks(capturePass);
+        }
+        capturePass = new CapturePass(readNavigation, handler);
         handler.post(capturePass);
     }
 
     void captureAfterTap() {
-        if (!running) return;
-        Handler worker = handler;
         CapturePass pass = capturePass;
-        worker.post(() -> {
-            if (!onCurrentThread() || jam.pendingTap() == null) return;
-            worker.removeCallbacks(pass);
+        if (pass == null) return;
+        pass.worker.post(() -> {
+            if (pass != capturePass || jam.pendingTap() == null) return;
+            pass.worker.removeCallbacks(pass);
             pass.run();
         });
     }
@@ -109,29 +102,38 @@ final class NavReader {
     }
 
     void stop() {
-        if (!running) return;
-        running = false;
+        if (capturePass == null) return;
+        capturePass = null;
         handler.removeCallbacksAndMessages(null);
         thread.quit();
     }
 
     private final class CapturePass implements Runnable {
-        private final byte[] frame = new byte[HEADER + NavParser.FRAME_WIDTH * NavParser.FRAME_HEIGHT * 4];
+        private final boolean readNavigation;
+        private final Handler worker;
+        private byte[] frame;
+        private int failures, shownSignature;
+        private boolean shown;
+        private long lastSeen, coveredSince;
+
+        CapturePass(boolean readNavigation, Handler worker) {
+            this.readNavigation = readNavigation;
+            this.worker = worker;
+        }
 
         @Override public void run() {
-            if (!onCurrentThread()) return; // left over from before a stop
+            if (capturePass != this) return; // left over from before a stop
             long delay = INTERVAL_MS;
             try {
-                if (!readNavigation) publish(null);
                 if (!carPlayInFront(context)) {
                     publish(null);
                     if (readJam) jam.leaveCarPlay();
                     delay = IDLE_MS;
                 } else {
-                    readScreen(frame);
+                    readScreen();
                 }
             } catch (IOException | RuntimeException error) {
-                if (!onCurrentThread()) return;
+                if (capturePass != this) return;
                 if (readJam) jam.publish(jam.revision(), null, null);
                 if (failures++ == 0) Log.w(TAG, "Could not read the CarPlay screen", error);
                 if (failures >= 3) {
@@ -140,63 +142,66 @@ final class NavReader {
                 }
             }
             if (readJam && jam.pendingTap() != null) delay = Math.min(delay, TAP_RETRY_MS);
-            if (onCurrentThread()) handler.postDelayed(this, delay);
+            if (capturePass == this) worker.postDelayed(this, delay);
         }
-    }
 
-    private void readScreen(byte[] frame) throws IOException {
-        boolean expanded = readJam && jam.isExpanded();
-        boolean holdingNav = expanded || SystemClock.elapsedRealtime() < holdUntil;
-        if (readNavigation && holdingNav) lastSeen = SystemClock.elapsedRealtime();
-        if (expanded || (!readJam && (!readNavigation || holdingNav))) return;
+        private void readScreen() throws IOException {
+            boolean expanded = readJam && jam.isExpanded();
+            boolean holdingNav = expanded || SystemClock.elapsedRealtime() < holdUntil;
+            if (readNavigation && holdingNav) lastSeen = SystemClock.elapsedRealtime();
+            if (expanded || (!readJam && (!readNavigation || holdingNav))) return;
 
-        int jamRevision = jam.revision();
-        JamOverlay.Tap tap = readJam ? jam.pendingTap() : null;
-        capture(frame, watchdog);
-        if (!onCurrentThread()) return;
-        failures = 0;
-        if (readJam) {
-            if (jamParser == null) jamParser = new JamParser(label(context, "spotify/queue-and-jam.png"));
-            jam.publish(jamRevision, jamParser.parse(frame, HEADER), tap);
+            int jamRevision = jam.revision();
+            JamOverlay.Tap tap = readJam ? jam.pendingTap() : null;
+            if (frame == null) frame = new byte[HEADER + NavParser.FRAME_WIDTH * NavParser.FRAME_HEIGHT * 4];
+            capture(frame, main);
+            if (capturePass != this) return;
+            if (readJam) {
+                if (jamParser == null) jamParser = new JamParser(label(context, "spotify/queue-and-jam.png"));
+                jam.publish(jamRevision, jamParser.parse(frame, HEADER), tap);
+            }
+            if (readNavigation && !holdingNav) readBanner();
+            failures = 0;
         }
-        if (readNavigation && !holdingNav) readBanner(frame);
-    }
 
-    private void readBanner(byte[] frame) throws IOException {
-        if (parser == null) parser = createParser(context);
-        NavParser.Banner banner = parser.parse(frame, HEADER);
-        long now = SystemClock.elapsedRealtime();
-        if (banner == NavParser.Banner.COVERED) {
-            if (coveredSince == 0) coveredSince = now;
-            if (now - coveredSince < COVERED_MS) lastSeen = now;
-            else publish(null);
-        } else if (banner != null) {
-            coveredSince = 0;
-            lastSeen = now;
-            publish(banner);
-        } else if (now - lastSeen > KEEP_MS) {
-            publish(null);
+        private void readBanner() throws IOException {
+            if (parser == null) parser = createParser(context);
+            NavParser.Banner banner = parser.parse(frame, HEADER);
+            long now = SystemClock.elapsedRealtime();
+            if (banner == NavParser.Banner.COVERED) {
+                if (coveredSince == 0) coveredSince = now;
+                if (now - coveredSince < COVERED_MS) lastSeen = now;
+                else publish(null);
+            } else if (banner != null) {
+                coveredSince = 0;
+                lastSeen = now;
+                publish(banner);
+            } else if (now - lastSeen > KEEP_MS) {
+                publish(null);
+            }
         }
-    }
 
-    private boolean onCurrentThread() {
-        return running && Thread.currentThread() == thread;
-    }
-
-    private void publish(NavParser.Banner banner) {
-        if (banner == null) {
-            if (!shown) return;
-            shown = false;
-            Log.i(TAG, "Banner removed");
-            listener.onNavChanged(null);
-            return;
+        private void publish(NavParser.Banner banner) {
+            if (banner == null) {
+                if (!shown) return;
+                shown = false;
+                Log.i(TAG, "Banner removed");
+                deliver(null);
+                return;
+            }
+            int signature = banner.signature();
+            if (shown && signature == shownSignature) return;
+            if (!shown) Log.i(TAG, "Banner found, " + (banner.multiView ? "multi-view" : "full screen"));
+            shown = true;
+            shownSignature = signature;
+            deliver(NavCard.from(banner));
         }
-        int signature = banner.signature();
-        if (shown && signature == shownSignature) return;
-        if (!shown) Log.i(TAG, "Banner found, " + (banner.multiView ? "multi-view" : "full screen"));
-        shown = true;
-        shownSignature = signature;
-        listener.onNavChanged(NavCard.from(banner));
+
+        private void deliver(NavCard card) {
+            main.post(() -> {
+                if (capturePass == this) listener.onNavChanged(card);
+            });
+        }
     }
 
     static boolean carPlayInFront(Context context) {

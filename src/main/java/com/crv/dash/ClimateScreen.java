@@ -62,7 +62,7 @@ final class ClimateScreen implements HeaderListener.Listener {
     private long tappedAt;
     private HandlerThread thread;
     private Handler reader;
-    private int failures, unclear;
+    private int unclear;
     private String passenger, driver;
     // Bumped whenever the reading thread should give up what it is doing.
     private volatile int generation;
@@ -129,7 +129,8 @@ final class ClimateScreen implements HeaderListener.Listener {
     /** The climate screen has just come to the front: start reading it. */
     private void begin() {
         state = null;
-        failures = unclear = 0;
+        unclear = 0;
+        tappedAt = 0;
         view.reset();
         view.setTemperatures(passenger, driver, false);
         presses.start();
@@ -137,7 +138,7 @@ final class ClimateScreen implements HeaderListener.Listener {
         thread = new HandlerThread("climate-read");
         thread.start();
         reader = new Handler(thread.getLooper());
-        reader.post(new Reading(mine, new byte[FRAME_BYTES]));
+        reader.post(new Reading(mine));
     }
 
     private void leave() {
@@ -155,15 +156,16 @@ final class ClimateScreen implements HeaderListener.Listener {
 
     private final class Reading implements Runnable {
         private final int mine;
-        private final byte[] frame;
+        private byte[] frame;
+        private int failures;
 
-        Reading(int mine, byte[] frame) {
+        Reading(int mine) {
             this.mine = mine;
-            this.frame = frame;
         }
 
         @Override public void run() {
             if (mine != generation) return;
+            if (frame == null) frame = new byte[FRAME_BYTES];
             long started = SystemClock.elapsedRealtime();
             long delay = READ_MS;
             try {
@@ -172,7 +174,14 @@ final class ClimateScreen implements HeaderListener.Listener {
                 final ClimateState read = ClimateState.read(frame, 12);
                 main.post(() -> reading(mine, read, started));
             } catch (IOException | RuntimeException error) {
-                if (failures++ == 0) Log.w(TAG, "Could not read the climate screen", error);
+                if (mine != generation) return;
+                if (failures++ == 0) {
+                    Log.w(TAG, "Could not read the climate screen", error);
+                    // Capture itself failed. Uncover the factory screen while waiting for a readable frame.
+                    main.post(() -> {
+                        if (mine == generation) lostScreen();
+                    });
+                }
                 if (failures >= 3) delay = FAILED_MS;
             }
             // Read the field once. leave() clears it on the main thread, so a check followed by a separate use can fail.
@@ -185,15 +194,21 @@ final class ClimateScreen implements HeaderListener.Listener {
         if (mine != generation) return;
         if (read == null) {
             // Not the climate screen after all: a camera, a call or a message is over it. Never hide that.
-            if (++unclear == LOST_READINGS) detach();
+            if (++unclear == LOST_READINGS) lostScreen();
             return;
         }
         unclear = 0;
         show();
         // A reading that began before the last tap may still show the screen as it was.
-        if (started < tappedAt + REPAINT_MS) return;
+        if (state != null && started < tappedAt + REPAINT_MS) return;
         state = read;
         view.setState(read);
+    }
+
+    private void lostScreen() {
+        detach();
+        state = null;
+        view.reset();
     }
 
     /** The car only sends temperatures when they change, so the last ones are kept for the next start. */

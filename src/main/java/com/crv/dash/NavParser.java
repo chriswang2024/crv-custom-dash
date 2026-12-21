@@ -33,11 +33,31 @@ final class NavParser {
         final int width;
         final int height;
         final int[] pixels;
+        private final Samples coarse, full;
 
         Gray(int width, int height, int[] pixels) {
             this.width = width;
             this.height = height;
             this.pixels = pixels;
+            coarse = new Samples(pixels, 3);
+            full = new Samples(pixels, 1);
+        }
+    }
+
+    /** The label side of the correlation is constant across all candidate positions and frames. */
+    private static final class Samples {
+        final int count, sum;
+        final double energy;
+
+        Samples(int[] pixels, int step) {
+            int total = 0, squares = 0;
+            for (int i = 0; i < pixels.length; i += step) {
+                total += pixels[i];
+                squares += pixels[i] * pixels[i];
+            }
+            count = (pixels.length + step - 1) / step;
+            sum = total;
+            energy = squares - (double) sum * sum / count;
         }
     }
 
@@ -143,25 +163,26 @@ final class NavParser {
     private static final int PRESENT = 110;
     private static final int DIM_LANE = 8;
 
-    private final Gray cardLabel;
-    private final Gray pillLabel;
+    private final LabelSearch pill, card, tallCard;
+    private final int[] histogram = new int[256];
+    private int[] alpha;
 
     NavParser(Gray cardLabel, Gray pillLabel) {
-        this.cardLabel = cardLabel;
-        this.pillLabel = pillLabel;
+        pill = new LabelSearch(pillLabel, 254, 290, 419, 427);
+        card = new LabelSearch(cardLabel, 130, 140, 416, 426);
+        tallCard = new LabelSearch(cardLabel, 130, 140, 361, 371);
     }
 
     /** Returns the banner in this frame (RGBA bytes starting at offset), or null when there is none. */
-    Banner parse(byte[] rgba, int offset) {
+    synchronized Banner parse(byte[] rgba, int offset) {
         // The label is always in the same few places, so only those are searched: the multi-view pill (its
         // text shifts sideways with the width of the time), then the full screen's bottom card, which has
         // two heights (with and without "Share ETA").
-        if (match(rgba, offset, pillLabel, 254, 290, 419, 427) >= MATCH_MINIMUM) {
+        if (pill.match(rgba, offset) >= MATCH_MINIMUM) {
             if (headUnitBar(rgba, offset)) return Banner.COVERED;
             return extract(rgba, offset, MULTI_LEFT, MULTI_TOP, MULTI_RIGHT, MULTI_BOTTOM, true, -1);
         }
-        if (match(rgba, offset, cardLabel, 130, 140, 416, 426) >= MATCH_MINIMUM
-                || match(rgba, offset, cardLabel, 130, 140, 361, 371) >= MATCH_MINIMUM) {
+        if (card.match(rgba, offset) >= MATCH_MINIMUM || tallCard.match(rgba, offset) >= MATCH_MINIMUM) {
             if (headUnitBar(rgba, offset)) return Banner.COVERED;
             int edge = cardEdge(rgba, offset, 90, FULL_LIMIT);
             if (edge < 0) return null;
@@ -201,26 +222,57 @@ final class NavParser {
         return ((rgba[i] & 0xff) * 77 + (rgba[i + 1] & 0xff) * 150 + (rgba[i + 2] & 0xff) * 29) >> 8;
     }
 
-    /**
-     * Best normalized correlation of the label over a range of top-left positions. The sign is ignored, so
-     * dark text on a light card matches too. Positions are first screened on every third pixel.
-     */
-    static double match(byte[] rgba, int offset, Gray label, int fromX, int toX, int fromY, int toY) {
-        int windowWidth = toX - fromX + label.width;
-        int windowHeight = toY - fromY + label.height;
-        int[] window = new int[windowWidth * windowHeight];
-        for (int y = 0; y < windowHeight; y++) {
-            for (int x = 0; x < windowWidth; x++) {
-                window[y * windowWidth + x] = lum(rgba, offset, fromX + x, fromY + y);
-            }
+    /** Reuse only the label score when every brightness in its search window is unchanged. The
+     * maneuver, distance and factory bar are elsewhere on the screen and still checked each time. */
+    private static final class LabelSearch {
+        private final Gray label;
+        private final int left, top, width, height;
+        private final int[] window;
+        private double score;
+
+        LabelSearch(Gray label, int fromX, int toX, int fromY, int toY) {
+            this.label = label;
+            left = fromX;
+            top = fromY;
+            width = toX - fromX + label.width;
+            height = toY - fromY + label.height;
+            window = new int[width * height];
         }
 
+        double match(byte[] rgba, int offset) {
+            boolean changed = false;
+            int i = 0;
+            for (int y = top; y < top + height; y++) {
+                for (int x = left; x < left + width; x++) {
+                    int value = lum(rgba, offset, x, y);
+                    if (value != window[i]) changed = true;
+                    window[i++] = value;
+                }
+            }
+            if (changed) score = search(window, width, height, label);
+            return score; // An all-black first window has a score of zero.
+        }
+    }
+
+    static double match(byte[] rgba, int offset, Gray label, int fromX, int toX, int fromY, int toY) {
+        return new LabelSearch(label, fromX, toX, fromY, toY).match(rgba, offset);
+    }
+
+    /** Best normalized correlation, ignoring the sign so dark text on a light card matches too. */
+    private static double search(int[] window, int width, int height, Gray label) {
+        int low = 255, high = 0;
+        for (int value : window) {
+            if (value < low) low = value;
+            if (value > high) high = value;
+            if (high - low >= 50) break;
+        }
+        if (high - low < 50) return 0; // No candidate can have enough contrast.
         double best = 0;
-        for (int y = 0; y <= toY - fromY; y++) {
-            for (int x = 0; x <= toX - fromX; x++) {
-                int origin = y * windowWidth + x;
-                if (correlation(window, origin, windowWidth, label, 3) < 0.5) continue;
-                double score = correlation(window, origin, windowWidth, label, 1);
+        for (int y = 0; y <= height - label.height; y++) {
+            for (int x = 0; x <= width - label.width; x++) {
+                int origin = y * width + x;
+                if (correlation(window, origin, width, label, 3) < 0.5) continue;
+                double score = correlation(window, origin, width, label, 1);
                 if (score > best) best = score;
                 if (best >= 0.95) return best;
             }
@@ -229,41 +281,29 @@ final class NavParser {
     }
 
     private static double correlation(int[] window, int origin, int stride, Gray label, int step) {
-        long count = 0;
-        long sum = 0;
-        long squares = 0;
-        long labelSum = 0;
-        long labelSquares = 0;
-        long products = 0;
+        // At most 210 x 42 samples (the Jam header), each product at most 255 * 255.
+        int sum = 0, squares = 0, products = 0;
         int low = 255;
         int high = 0;
-        // The row and column of pixel i, carried forward as the loop goes. Dividing for every pixel was needless
-        // work, and this runs for every candidate position on every frame.
-        int row = 0;
-        int column = 0;
-        for (int i = 0; i < label.pixels.length; i += step) {
-            int value = window[origin + row * stride + column];
-            int expected = label.pixels[i];
-            count++;
-            sum += value;
-            squares += value * value;
-            labelSum += expected;
-            labelSquares += expected * expected;
-            products += value * expected;
-            if (value < low) low = value;
-            if (value > high) high = value;
-            column += step;
-            while (column >= label.width) {
-                column -= label.width;
-                row++;
+        // Keep the sampling step continuous across row boundaries, even for widths not divisible by three.
+        int i = 0;
+        for (int end = label.width; end <= label.pixels.length; end += label.width) {
+            for (; i < end; i += step) {
+                int value = window[origin + i];
+                sum += value;
+                squares += value * value;
+                products += value * label.pixels[i];
+                if (value < low) low = value;
+                if (value > high) high = value;
             }
+            origin += stride - label.width;
         }
         if (high - low < 50) return 0; // flat area, no text here
-        double energy = squares - (double) sum * sum / count;
-        double labelEnergy = labelSquares - (double) labelSum * labelSum / count;
-        if (energy <= 0 || labelEnergy <= 0) return 0;
-        double cross = products - (double) sum * labelSum / count;
-        return Math.abs(cross) / Math.sqrt(energy * labelEnergy);
+        Samples samples = step == 3 ? label.coarse : label.full;
+        double energy = squares - (double) sum * sum / samples.count;
+        if (energy <= 0 || samples.energy <= 0) return 0;
+        double cross = products - (double) sum * samples.sum / samples.count;
+        return Math.abs(cross) / Math.sqrt(energy * samples.energy);
     }
 
     /** Finds the horizontal transition to the map or next-turn footer in full-screen Maps. */
@@ -309,8 +349,9 @@ final class NavParser {
             boolean multiView, int footerTop) {
         int width = right - left;
         int height = bottom - top;
-        int[] alpha = new int[width * height];
-        int[] histogram = new int[256];
+        // Every pixel in the active rectangle is overwritten. Only the small, copied masks escape parse().
+        if (alpha == null || alpha.length < width * height) alpha = new int[width * height];
+        Box card = multiView ? new Box(452, 9, 792, 236) : new Box(104, 9, 444, bottom + 4);
         boolean lightCard = lightBackground(rgba, offset, left, right, top + 5);
         boolean lightFooter = footerTop >= 0 && lightBackground(rgba, offset, left, right, footerTop + 7);
         for (int y = 0; y < height; y++) {
@@ -319,7 +360,12 @@ final class NavParser {
             boolean light = footerTop >= 0 && top + y >= footerTop ? lightFooter : lightCard;
             int rank = light ? width * 3 / 4 : width / 4;
             java.util.Arrays.fill(histogram, 0);
-            for (int x = 0; x < width; x++) histogram[lum(rgba, offset, left + x, top + y)]++;
+            int row = y * width;
+            for (int x = 0; x < width; x++) {
+                int value = lum(rgba, offset, left + x, top + y);
+                histogram[value]++;
+                alpha[row + x] = value;
+            }
             int background = 0;
             for (int seen = 0; background < 255; background++) {
                 seen += histogram[background];
@@ -327,17 +373,10 @@ final class NavParser {
             }
             int range = Math.max(70, (light ? background - 20 : 235 - background) - 25);
             for (int x = 0; x < width; x++) {
-                int difference = lum(rgba, offset, left + x, top + y) - background;
+                int difference = alpha[row + x] - background;
                 if (light) difference = -difference;
-                int value = (difference - 25) * 255 / range;
-                alpha[y * width + x] = value < 0 ? 0 : Math.min(255, value);
-            }
-        }
-
-        Box card = multiView ? new Box(452, 9, 792, 236) : new Box(104, 9, 444, bottom + 4);
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                if (outsideCorner(card, left + x, top + y)) alpha[y * width + x] = 0;
+                alpha[row + x] = difference <= 25 || outsideCorner(card, left + x, top + y)
+                        ? 0 : Math.min(255, (difference - 25) * 255 / range);
             }
         }
 
@@ -345,7 +384,7 @@ final class NavParser {
         List<Box> bands = rows(alpha, width, new Box(0, 0, width, primaryEnd));
         if (bands.isEmpty()) return null;
 
-        Mask lanes = multiView ? null : laneStrip(alpha, width, bands, left, top);
+        Mask lanes = multiView ? null : laneStrip(alpha, width, height, bands, left, top);
         Box icon = null;
         List<Box> text = new ArrayList<Box>();
         for (int i = lanes == null ? 0 : 1; i < bands.size(); i++) {
@@ -414,10 +453,10 @@ final class NavParser {
         if (headline != null) kept.remove(headline);
 
         List<Mask> lines = new ArrayList<Mask>();
-        for (Box line : kept) lines.add(cut(alpha, width, line, left, top));
+        for (Box line : kept) lines.add(cut(alpha, width, height, line, left, top));
         Mask nextTurn = footerTop < 0 ? null : nextTurn(alpha, width, height, left, top, footerTop);
-        return new Banner(icon == null ? null : cut(alpha, width, icon, left, top), lanes,
-                headline == null ? null : cut(alpha, width, headline, left, top), lines, nextTurn, multiView);
+        return new Banner(icon == null ? null : cut(alpha, width, height, icon, left, top), lanes,
+                headline == null ? null : cut(alpha, width, height, headline, left, top), lines, nextTurn, multiView);
     }
 
     private static boolean lightBackground(byte[] rgba, int offset, int left, int right, int y) {
@@ -439,7 +478,7 @@ final class NavParser {
                 && line.height() <= 38 && kept.get(kept.size() - 1).left < 35;
     }
 
-    private static Mask laneStrip(int[] alpha, int width, List<Box> bands, int left, int top) {
+    private static Mask laneStrip(int[] alpha, int width, int height, List<Box> bands, int left, int top) {
         if (bands.size() < 3) return null;
         Box arrows = bands.get(0);
         Box distance = bands.get(1);
@@ -450,7 +489,7 @@ final class NavParser {
         Box strip = new Box(0, Math.max(0, arrows.top - 4), width, Math.min(distance.top, arrows.bottom + 5));
         Box visible = trim(alpha, width, strip, DIM_LANE);
         if (visible == null) return null;
-        Mask mask = cut(alpha, width, visible, left, top);
+        Mask mask = cut(alpha, width, height, visible, left, top);
         // Lift the dim arrows enough to see on the black cluster while keeping the chosen lanes brighter.
         for (int i = 0; i < mask.alpha.length; i++) {
             int value = mask.alpha[i] & 0xff;
@@ -467,7 +506,7 @@ final class NavParser {
                 || arrow.height() < 16 || arrow.height() > 40) return null;
         Box words = trim(alpha, width, new Box(arrow.right, footer.top, footer.right, footer.bottom));
         if (words == null || words.width() < 40 || words.height() < 12) return null;
-        return cut(alpha, width, footer, left, top);
+        return cut(alpha, width, height, footer, left, top);
     }
 
     /**
@@ -496,7 +535,7 @@ final class NavParser {
             int ink = 0;
             if (y < area.bottom) {
                 for (int x = area.left; x < area.right; x++) {
-                    if (alpha[y * stride + x] > PRESENT) ink++;
+                    if (alpha[y * stride + x] > PRESENT && ++ink == 2) break;
                 }
             }
             if (ink >= 2) {
@@ -570,12 +609,12 @@ final class NavParser {
         return runs == 0 ? 0 : (double) ink / runs;
     }
 
-    private static Mask cut(int[] alpha, int stride, Box box, int originX, int originY) {
+    private static Mask cut(int[] alpha, int stride, int rows, Box box, int originX, int originY) {
         // One pixel of margin keeps the soft edges, which fall below the ink threshold.
         int left = Math.max(0, box.left - 1);
         int top = Math.max(0, box.top - 1);
         int right = Math.min(stride, box.right + 1);
-        int bottom = Math.min(alpha.length / stride, box.bottom + 1);
+        int bottom = Math.min(rows, box.bottom + 1);
         int width = right - left;
         int height = bottom - top;
         byte[] copy = new byte[width * height];

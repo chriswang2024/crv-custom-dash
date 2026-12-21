@@ -140,6 +140,11 @@ final class SkipMotion {
         return bitmap;
     }
 
+    /** A layout switch invalidates the captured pictures, but leaves wheel feedback alone. */
+    void cancelSlide() {
+        slideAt = 0;
+    }
+
     /** Draws the song area during a change. Returns false when the content should draw itself. */
     boolean drawSong(Canvas canvas) {
         if (slideAt == 0) return false;

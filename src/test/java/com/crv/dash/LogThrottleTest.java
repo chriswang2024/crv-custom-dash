@@ -34,6 +34,14 @@ public final class LogThrottleTest {
         t.flushAll(out);
         check(out.size() == 1 && out.get(0).startsWith("# +5 more"), "flushAll: " + out);
 
+        out.clear();
+        for (int i = 0; i < 10; i++) t.offer("x", "old", 5, out);
+        t.clear();
+        out.clear();
+        t.offer("x", "new", 6, out);
+        t.flushAll(out);
+        check(out.size() == 1 && out.get(0).equals("new"), "clear discards old summaries and resets limits");
+
         LogThrottle many = new LogThrottle();
         out.clear();
         for (int i = 0; i < 5000; i++) many.offer("key" + i, "l" + i, i, out);

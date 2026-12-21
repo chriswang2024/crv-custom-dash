@@ -45,6 +45,9 @@ public final class LogStoreTest {
         File[] after = again.files();
         check(number(after[after.length - 1]) == before + 1, "numbering continues");
         check("12-18 01:00:01.000".equals(again.lastTime()), "lastTime of newest file");
+        again.write("2026-12-18 01:00:05.000     0     0 I CrvSample: STATE");
+        again.flush();
+        check("12-18 01:00:01.000".equals(again.lastTime()), "the sampler cannot advance logcat's timestamp");
 
         // A header on its own does not hide an older time.
         LogStore fresh = new LogStore(dir, 10 * 1024, 2 * 1024);
@@ -58,6 +61,12 @@ public final class LogStoreTest {
         fresh.flush();
         check(fresh.files().length == 1, "one file after clear");
         check("12-18 02:00:00.000".equals(fresh.lastTime()), "recording continues after clear");
+        fresh.clear("# UTF-8");
+        String unicode = "Temp 72° • 日本語";
+        fresh.write(unicode);
+        fresh.flush();
+        byte[] data = java.nio.file.Files.readAllBytes(fresh.files()[0].toPath());
+        check(java.util.Arrays.equals(data, ("# UTF-8\n" + unicode + "\n").getBytes("UTF-8")), "exact UTF-8 bytes");
         fresh.close();
         check(!fresh.isOpen(), "closed");
         fresh.write("ignored");

@@ -41,6 +41,7 @@ final class LogRecorder {
     private final Object lock = new Object();
     private final LogStore store = new LogStore(FOLDER, TOTAL_BYTES, SEGMENT_BYTES);
     private final LogThrottle throttle = new LogThrottle();
+    private final List<String> pendingLines = new ArrayList<>();
     private final LogRedactor redactor;
     private volatile boolean running;
     private Thread follower, sampler, ticker;
@@ -55,16 +56,25 @@ final class LogRecorder {
     synchronized void start() {
         if (running) return;
         running = true;
+        follower = new Thread(this::openAndFollow, "log-follower");
+        follower.start();
+    }
+
+    private void openAndFollow() {
+        // Scanning old segments and opening the SD card can be slow at boot. Keep it off the service thread.
         synchronized (lock) {
+            if (!running) return;
             lastTime = store.lastTime();
             store.open(header());
         }
-        follower = new Thread(this::followLogcat, "log-follower");
-        sampler = new Thread(this::followSampler, "log-sampler");
-        ticker = new Thread(this::tick, "log-ticker");
-        follower.start();
-        sampler.start();
-        ticker.start();
+        synchronized (this) {
+            if (!running || follower != Thread.currentThread()) return;
+            sampler = new Thread(this::followSampler, "log-sampler");
+            ticker = new Thread(this::tick, "log-ticker");
+            sampler.start();
+            ticker.start();
+        }
+        followLogcat();
     }
 
     synchronized void stop() {
@@ -76,9 +86,8 @@ final class LogRecorder {
         if (sampler != null) sampler.interrupt();
         if (ticker != null) ticker.interrupt();
         synchronized (lock) {
-            List<String> out = new ArrayList<>();
-            throttle.flushAll(out);
-            write(out);
+            throttle.flushAll(pendingLines);
+            writePending();
             store.flush();
             store.close();
         }
@@ -87,6 +96,7 @@ final class LogRecorder {
     /** Deletes every stored log. Recording carries on into a fresh file. */
     void clear() {
         synchronized (lock) {
+            throttle.clear();
             store.clear(header());
         }
     }
@@ -158,6 +168,8 @@ final class LogRecorder {
         // our own marker are that history: they are kept only if they are newer than what is already stored.
         String marker = "reader-ready-" + System.nanoTime();
         android.util.Log.i(TAG, marker);
+        // Compare the entire backlog with the previous run. Several distinct events can share a millisecond.
+        String cutoff = lastTime;
         boolean history = true;
         try {
             BufferedReader lines = new BufferedReader(new InputStreamReader(started.getInputStream(), "UTF-8"));
@@ -167,27 +179,24 @@ final class LogRecorder {
                     history = false;
                     continue;
                 }
-                ingest(line, history);
+                ingest(line, history ? cutoff : null);
             }
         } finally {
             started.destroy();
         }
     }
 
-    private void ingest(String line, boolean history) {
+    private void ingest(String line, String cutoff) {
         LogFilter.Entry entry = LogFilter.parse(line);
         if (entry == null || !LogFilter.keep(entry)) return;
+        if (cutoff != null && cutoff.length() == entry.time.length() && entry.time.compareTo(cutoff) <= 0) return;
         synchronized (lock) {
-            if (history && lastTime != null && lastTime.length() == entry.time.length()
-                    && entry.time.compareTo(lastTime) <= 0) return;
+            if (!running) return;
             String clean = redactor.clean(line);
             if (clean == null) return;
-            List<String> out = new ArrayList<>();
-            throttle.offer(LogFilter.key(entry), clean, SystemClock.elapsedRealtime(), out);
-            write(out);
-            if (lastTime == null || lastTime.length() != entry.time.length() || entry.time.compareTo(lastTime) > 0) {
-                lastTime = entry.time;
-            }
+            throttle.offer(LogFilter.key(entry), clean, SystemClock.elapsedRealtime(), pendingLines);
+            writePending();
+            lastTime = entry.time;
         }
     }
 
@@ -249,16 +258,17 @@ final class LogRecorder {
                 return;
             }
             synchronized (lock) {
-                List<String> out = new ArrayList<>();
-                throttle.flush(SystemClock.elapsedRealtime(), out);
-                write(out);
+                throttle.flush(SystemClock.elapsedRealtime(), pendingLines);
+                writePending();
                 store.flush();
             }
         }
     }
 
-    private void write(List<String> lines) {
-        for (String line : lines) store.write(line);
+    /** Only called under lock, immediately after updating the throttle. */
+    private void writePending() {
+        for (int i = 0; i < pendingLines.size(); i++) store.write(pendingLines.get(i));
+        pendingLines.clear();
     }
 
     private boolean pause() {

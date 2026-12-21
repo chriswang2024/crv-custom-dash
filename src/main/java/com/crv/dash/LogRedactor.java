@@ -43,12 +43,13 @@ final class LogRedactor {
         String out = line;
         for (Pattern pattern : NAMES) {
             Matcher match = pattern.matcher(out);
-            StringBuffer replaced = new StringBuffer();
-            while (match.find()) {
+            if (!match.find()) continue;
+            StringBuffer replaced = new StringBuffer(out.length());
+            do {
                 String name = match.group(2).trim();
                 if (!isPlaceholder(name) && distinctive(name)) learn(name);
                 match.appendReplacement(replaced, Matcher.quoteReplacement(match.group(1) + (name.isEmpty() ? "" : "<name>")));
-            }
+            } while (match.find());
             match.appendTail(replaced);
             out = replaced.toString();
         }
@@ -82,12 +83,13 @@ final class LogRedactor {
 
     private String replaceAll(Pattern pattern, String text, int group) {
         Matcher match = pattern.matcher(text);
-        StringBuffer out = new StringBuffer();
-        while (match.find()) {
+        if (!match.find()) return text;
+        StringBuffer out = new StringBuffer(text.length());
+        do {
             String address = group == 0 ? match.group() : match.group(group);
             String prefix = group == 0 ? "" : match.group(1);
             match.appendReplacement(out, Matcher.quoteReplacement(prefix + token(address)));
-        }
+        } while (match.find());
         match.appendTail(out);
         return out.toString();
     }
@@ -97,7 +99,10 @@ final class LogRedactor {
             MessageDigest digest = MessageDigest.getInstance("SHA-1");
             byte[] hash = digest.digest((salt + address.toLowerCase(java.util.Locale.US).replace(":", "")).getBytes("UTF-8"));
             StringBuilder hex = new StringBuilder("bt-");
-            for (int i = 0; i < 3; i++) hex.append(String.format(java.util.Locale.US, "%02x", hash[i] & 0xff));
+            for (int i = 0; i < 3; i++) {
+                hex.append(Character.forDigit((hash[i] & 0xff) >> 4, 16));
+                hex.append(Character.forDigit(hash[i] & 15, 16));
+            }
             return hex.toString();
         } catch (Exception impossible) {
             return "bt-?";

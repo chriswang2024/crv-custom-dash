@@ -101,8 +101,7 @@ final class ClusterView extends View {
     private String album = "";
     private Bitmap artwork;
     private BitmapShader artShader;
-    private int positionSeconds = -1;
-    private int durationSeconds = -1;
+    private final PlaybackProgress progress = new PlaybackProgress();
     // Decided once in setData() so the layout cannot change between setData() and onDraw().
     private boolean showArt;
     private final SplitCard splitCard;
@@ -115,7 +114,7 @@ final class ClusterView extends View {
     private final ArrayDeque<String> earlierTitles = new ArrayDeque<>();
     // When to stop keeping the artwork's place, or 0 when it is not being kept.
     private long artWaitEnds;
-    private boolean showSplit;
+    private NavCard navigation;
 
     ClusterView(Context context) {
         super(context);
@@ -154,7 +153,7 @@ final class ClusterView extends View {
             skip.release();
         } else if (shownSong != null) {
             volume.cancel();
-            skip.press(action, durationSeconds > 0 ? (float) positionSeconds / durationSeconds : 0);
+            skip.press(action, progress.fraction());
         }
     }
 
@@ -214,20 +213,39 @@ final class ClusterView extends View {
         boolean changed = !sameSong(song, shownSong);
         boolean hasArtwork = song != null && song.artwork != null && !song.artwork.isRecycled();
         boolean artWaitOver = !changed && artWaitEnds != 0 && (hasArtwork || now >= artWaitEnds);
-        boolean animate = started && (changed || artWaitOver) && showSplit == (nav != null)
-                && skip.captureBefore(showSplit ? SplitCard.SONG_AREA : SONG_AREA, this::drawSong);
+        boolean switched = (navigation != null) != (nav != null);
+        // The two layouts put the song in different rectangles. An old slide would cover the directions.
+        if (switched) skip.cancelSlide();
+        boolean animate = started && (changed || artWaitOver) && !switched
+                && skip.captureBefore(nav != null ? SplitCard.SONG_AREA : SONG_AREA, this::drawSong);
         if (changed) artWaitEnds = song != null && showArt && !hasArtwork ? now + ART_WAIT_MS : 0;
         else if (artWaitOver) artWaitEnds = 0;
         int slide = newSong ? slideDirection(song.title, pressed) : 0;
         if (newSong && pressed) skip.answer();
         // Previous restarts the song first, unless it has only just begun.
-        if (!changed && pressed && skip.direction() == SkipFeedback.PREVIOUS
-                && song.positionSeconds >= 0 && song.positionSeconds < positionSeconds) skip.release();
+        if (!changed && pressed && skip.direction() == SkipFeedback.PREVIOUS && song != null
+                && song.positionSeconds >= 0 && song.positionSeconds < progress.position()) skip.release();
+
+        // Run the wait and skip logic even on identical polls. Only refit the text if its content or space changed.
+        boolean moved = progress.update(song == null ? -1 : song.positionSeconds,
+                song == null ? -1 : song.durationSeconds);
+        Bitmap nextArtwork = hasArtwork ? song.artwork : null;
+        boolean nextShowArt = hasArtwork || artWaitEnds != 0;
+        boolean layoutChanged = !started || changed || switched || showArt != nextShowArt;
+        if (!layoutChanged && artwork == nextArtwork && !moved && navigation == nav) return;
         shownSong = song;
         started = true;
-        apply(song, nav);
+        navigation = nav;
+        showArt = nextShowArt;
+        if (nextArtwork != artwork) {
+            artwork = nextArtwork;
+            artShader = artwork == null ? null : createArtShader(artwork);
+        }
+        if (nav != null) splitCard.setData(song, nav, showArt, layoutChanged);
+        else if (layoutChanged) fitText(song);
+        invalidate();
         if (animate) {
-            skip.start(this::drawSong, slide, showSplit ? SplitCard.SLIDE : SLIDE, !changed && hasArtwork);
+            skip.start(this::drawSong, slide, nav != null ? SplitCard.SLIDE : SLIDE, !changed && hasArtwork);
         }
     }
 
@@ -253,16 +271,7 @@ final class ClusterView extends View {
                 && TextUtils.equals(a.album, b.album);
     }
 
-    private void apply(SongReader.Song song, NavCard nav) {
-        Bitmap nextArtwork = song == null || song.artwork == null || song.artwork.isRecycled()
-                ? null : song.artwork;
-        if (nextArtwork != artwork) {
-            artwork = nextArtwork;
-            artShader = artwork == null ? null : createArtShader(artwork);
-        }
-        positionSeconds = song == null ? -1 : song.positionSeconds;
-        durationSeconds = song == null ? -1 : song.durationSeconds;
-        showArt = artwork != null || artWaitEnds != 0;
+    private void fitText(SongReader.Song song) {
         float textWidth = showArt ? TEXT_WIDTH_WITH_ART : TEXT_WIDTH;
         String title = song == null ? NO_SONG : clean(song.title);
         if (title.isEmpty()) title = NO_SONG;
@@ -283,9 +292,6 @@ final class ClusterView extends View {
         }
         artist = truncate(song == null ? "" : clean(song.artist), artistPaint, textWidth);
         album = truncate(song == null ? "" : clean(song.album), albumPaint, textWidth);
-        showSplit = nav != null;
-        if (showSplit) splitCard.setData(song, nav, showArt);
-        invalidate();
     }
 
     /** The largest size at which the title fits on one line, or TITLE_MIN, where it may take two. */
@@ -320,25 +326,14 @@ final class ClusterView extends View {
         return TextUtils.ellipsize(value, paint, width, TextUtils.TruncateAt.END).toString();
     }
 
-    private String formatTime(int seconds) {
-        if (seconds < 0) return "--:--";
-        int hours = seconds / 3600;
-        int minutes = (seconds / 60) % 60;
-        int remainder = seconds % 60;
-        if (hours > 0) {
-            return String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, remainder);
-        }
-        return String.format(java.util.Locale.US, "%d:%02d", minutes, remainder);
-    }
-
     @Override
     protected void onDraw(Canvas canvas) {
         canvas.save();
         canvas.scale(getWidth() / 800f, getHeight() / 480f);
         canvas.drawRect(PAGE_COVER, background);
         canvas.translate(0, CARD_DROP);
-        if (showSplit) {
-            splitCard.draw(canvas, volume, skip);
+        if (navigation != null) {
+            splitCard.draw(canvas, volume, skip, progress);
             canvas.restore();
             return;
         }
@@ -350,7 +345,7 @@ final class ClusterView extends View {
 
     /** The artwork, title, artist and album, in whichever layout is showing. */
     private void drawSong(Canvas canvas) {
-        if (showSplit) {
+        if (navigation != null) {
             splitCard.drawSong(canvas);
             return;
         }
@@ -398,8 +393,8 @@ final class ClusterView extends View {
         if (alpha == 0) return;
         // Progress sits directly under the album name. With artwork, the times sit at the ends of the
         // text column and the bar fills the space between them on the same line.
-        String positionText = formatTime(positionSeconds);
-        String durationText = formatTime(durationSeconds);
+        String positionText = progress.positionText();
+        String durationText = progress.durationText();
         float barLeft = BAR_LEFT_NO_ART;
         float barRight = BAR_RIGHT_NO_ART;
         float timeLeft = TIME_LEFT_NO_ART;
@@ -422,10 +417,10 @@ final class ClusterView extends View {
         canvas.drawText(durationText, timeRight, 151, timePaint);
         canvas.drawRoundRect(new RectF(barLeft, 141, barRight, 146), 2.5f, 2.5f,
                 progressTrackPaint);
-        if (durationSeconds > 0 && positionSeconds >= 0) {
-            float progress = Math.min(1f, (float) positionSeconds / durationSeconds);
+        float fraction = progress.fraction();
+        if (fraction > 0) {
             canvas.drawRoundRect(new RectF(barLeft, 141,
-                    barLeft + (barRight - barLeft) * progress, 146), 2.5f, 2.5f, progressPaint);
+                    barLeft + (barRight - barLeft) * fraction, 146), 2.5f, 2.5f, progressPaint);
         }
     }
 }

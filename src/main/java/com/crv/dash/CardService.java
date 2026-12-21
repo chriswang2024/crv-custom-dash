@@ -59,7 +59,7 @@ public final class CardService extends Service {
     private ButtonRecorder buttons;
     private HeadUnitBubbles bubbles;
     private ClimateScreen climate;
-    private boolean destroyed, reading;
+    private boolean destroyed, reading, cardActive;
     private SongReader songs;
     private NavReader navigation;
     private JamOverlay jam;
@@ -97,12 +97,10 @@ public final class CardService extends Service {
         page = new ClusterPageReader(this, this::reconcile);
         songs = new SongReader(this);
         jam = new JamOverlay(this, () -> navigation.captureAfterTap());
-        navigation = new NavReader(this, card -> main.post(() -> {
-            // A result already on its way when the card was hidden must not come back later.
-            if (presentation == null) return;
+        navigation = new NavReader(this, card -> {
             navCard = card;
             render();
-        }), jam);
+        }, jam);
         bubbles = new HeadUnitBubbles(this, navigation::hold);
         // A ban left behind by an earlier crash would keep the factory bar off.
         bubbles.recover();
@@ -152,12 +150,13 @@ public final class CardService extends Service {
 
     /** Reads the sources on the reader thread, then applies the result on the main thread. */
     private void refresh() {
+        Presentation target = presentation;
         reading = true;
         reader.post(() -> {
             SongReader.Song read = songs.read();
             main.post(() -> {
                 reading = false;
-                if (presentation == null) return;
+                if (presentation != target) return;
                 track = read;
                 render();
             });
@@ -169,6 +168,7 @@ public final class CardService extends Service {
         if (destroyed) return;
         int state = ignition.state();
         boolean card = CardSettings.isEnabled(this);
+        boolean feedback = card && CardSettings.feedback(this);
         boolean wireless = CardSettings.wireless(this);
         boolean showJam = state > 0 && CardSettings.jamQr(this);
         jam.setEnabled(showJam);
@@ -177,34 +177,43 @@ public final class CardService extends Service {
         climate.update(CardSettings.climate(this) && state > 0);
         startup.wireless(wireless && state > 0 && !WifiTest.isRunning(this));
         if (state == 0) MainActivity.closeIfOpen();
+        // Only live wheel feedback needs the extra logcat process. Diagnostics has its own reader.
+        if (feedback && state > 0 && buttons == null) {
+            buttons = new ButtonRecorder(this::onVolume, this::onSkip);
+            buttons.start();
+        } else if ((!feedback || state <= 0) && buttons != null) {
+            buttons.stop();
+            buttons = null;
+        }
         if (!card || state <= 0) {
-            startup.feedback(card && CardSettings.feedback(this), false, false);
+            startup.feedback(feedback, false, false);
             page.stop();
             hide();
             navigation.update(false, showJam);
-            if (buttons != null) {
-                buttons.stop();
-                buttons = null;
+            if (cardActive) {
+                cardActive = false;
                 songs.stop();
                 track = null;
             }
             if (!CardSettings.needsService(this)) stopSelf();
             return;
         }
-        if (buttons == null) {
-            buttons = new ButtonRecorder(this::onVolume, this::onSkip);
-            buttons.start();
+        if (!cardActive) {
+            cardActive = true;
             songs.start();
             page.start();
         }
-        if (presentation != null && !presentation.isShowing()) hide();
+        if (presentation != null && !presentation.isShowing()) {
+            navigation.stop();
+            hide();
+        }
         if (presentation == null) show();
         navigation.update(presentation != null, showJam);
         if (view != null) {
             // The view includes the opaque page cover. Yield it during interruptions and page changes.
             view.setVisibility(page.isNavigation() ? android.view.View.VISIBLE : android.view.View.INVISIBLE);
         }
-        startup.feedback(CardSettings.feedback(this), view != null && buttons.isListening()
+        startup.feedback(feedback, view != null && buttons != null && buttons.isListening()
                 && page.hasStatusConnection(), page.isClear());
     }
 

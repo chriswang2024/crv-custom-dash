@@ -11,6 +11,8 @@ public final class LogRedactorTest {
         check(again != null && again.contains(token(mac)), "same address, same token regardless of case");
         String other = r.clean("I x: 40:89:C2:23:A6:42");
         check(other != null && !other.contains(token(mac)), "different address, different token");
+        check(r.clean("40:89:C2:23:A6:41 and 40:89:C2:23:A6:42").equals(token(mac) + " and " + token(other)),
+                "mask every address on a line");
         check(!new LogRedactor("salt-two").clean("I x: 40:89:C2:23:A6:41").contains(token(mac)), "salt changes the token");
 
         String dump = r.clean("[DUMP:6]4089C223A641 rest");

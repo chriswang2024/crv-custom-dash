@@ -25,7 +25,28 @@ public final class NavParserTest {
         assertLaneGuidance();
         assertWrappedShield();
         assertNextTurn();
+        assertFrameChanges();
         System.out.println("Apple Maps banner regression checks passed.");
+    }
+
+    private static void assertFrameChanges() {
+        byte[] frame = frame(1, MAP, 178, 202, 122);
+        NavParser.Banner first = PARSER.parse(frame, HEADER);
+        int original = first.signature();
+        // The same buffer is refilled by screencap. The arrival label alone says nothing about the turn.
+        fill(frame, 302, 43, 35, 30, CARD);
+        NavParser.Banner closer = PARSER.parse(frame, HEADER);
+        if (closer == null || closer.signature() == original || first.signature() != original)
+            throw new AssertionError("The distance should update without changing an earlier banner");
+        fill(frame, 0, 58, NavParser.FRAME_WIDTH, 1, WHITE);
+        fill(frame, 0, 56, NavParser.FRAME_WIDTH, 1, CARD);
+        fill(frame, 0, 62, NavParser.FRAME_WIDTH, 1, CARD);
+        if (PARSER.parse(frame, HEADER) != NavParser.Banner.COVERED)
+            throw new AssertionError("A new head unit bar should cover the banner");
+        fill(frame, 135, 420, ARRIVAL.width, ARRIVAL.height, MAP);
+        if (PARSER.parse(frame, HEADER) != null)
+            throw new AssertionError("The route ended when the arrival label disappeared");
+        assertInstruction("route returns", frame(1, MAP, 178, 202, 122), 1);
     }
 
     private static void assertInstruction(String name, byte[] frame, int lines) {
