@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-Wireless CarPlay on the 2022 Honda CR-V's 7-inch `MY16ADA` head unit, which only supports CarPlay over USB. When you
+Wireless CarPlay on the 2022 Honda CR-V's 7-inch `MY16ADA` head unit, which only supports CarPlay over USB from the factory. When you
 switch it on in Dashi, the head unit starts its own Wi-Fi network and tells your iPhone it can use CarPlay wirelessly.
 Your iPhone joins the network and CarPlay appears on the screen, with sound through the car.
 
@@ -68,6 +68,7 @@ Measured on the tested car, from the moment Dashi starts it:
   opened CarPlay. The cause is not known.
 - **Wi-Fi ADB disconnects** when it starts, because the head unit's single Wi-Fi radio becomes the access point.
   Use ADB before you switch it on, or after you switch it off. Dashi's own self-updates also wait.
+- **Passenger USB Port:** Plugging a device into the passenger side USB port may cause Wireless CarPlay to disconnect (I found this problem recently and will try to investigate and attempt a fix).
 - Calls: it will not start while a call is active or a second phone is on hands-free.
 
 ## Risks
