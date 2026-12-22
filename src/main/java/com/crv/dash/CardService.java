@@ -153,7 +153,7 @@ public final class CardService extends Service {
         Presentation target = presentation;
         reading = true;
         reader.post(() -> {
-            SongReader.Song read = songs.read();
+            SongReader.Song read = ScreenCovers.follow(songs.read());
             main.post(() -> {
                 reading = false;
                 if (presentation != target) return;
@@ -193,6 +193,7 @@ public final class CardService extends Service {
             if (cardActive) {
                 cardActive = false;
                 songs.stop();
+                ScreenCovers.follow(null);
                 track = null;
             }
             if (!CardSettings.needsService(this)) stopSelf();

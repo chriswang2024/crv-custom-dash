@@ -17,7 +17,8 @@ import java.io.InputStream;
 import java.util.List;
 
 /**
- * Shares one capture of the foreground CarPlay screen between the Maps banner and Spotify Jam.
+ * Shares one capture of the foreground CarPlay screen between the Maps banner, Spotify Jam and the cover
+ * art of songs that arrive without any.
  *
  * Each pass takes one raw frame with the system's screencap tool, run through su because an ordinary app
  * may not capture the screen. The command is fixed and only reads. Frames stay in memory: nothing is
@@ -127,6 +128,7 @@ final class NavReader {
             try {
                 if (!carPlayInFront(context)) {
                     publish(null);
+                    ScreenCovers.offer(null);
                     if (readJam) jam.leaveCarPlay();
                     delay = IDLE_MS;
                 } else {
@@ -163,8 +165,16 @@ final class NavReader {
                 }
                 jam.publish(jamRevision, jamParser.parse(frame, HEADER), tap);
             }
-            if (readNavigation && !holdingNav) readBanner();
+            if (readNavigation && !holdingNav) {
+                readCover();
+                readBanner();
+            }
             failures = 0;
+        }
+
+        /** Reads the song's cover from the same frame, only while the head unit provides none. */
+        private void readCover() {
+            if (ScreenCovers.wanted()) ScreenCovers.offer(CoverParser.parse(frame, HEADER));
         }
 
         private void readBanner() throws IOException {

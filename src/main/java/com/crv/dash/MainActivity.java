@@ -480,7 +480,7 @@ public final class MainActivity extends Activity {
 
     private void poll(int session) {
         reader.post(() -> {
-            SongReader.Song track = songs.read();
+            SongReader.Song track = ScreenCovers.fill(songs.read());
             main.post(() -> {
                 if (session == readingSession) {
                     updateData(track);

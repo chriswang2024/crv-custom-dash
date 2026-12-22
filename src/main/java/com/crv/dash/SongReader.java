@@ -111,9 +111,17 @@ final class SongReader {
         final Bitmap artwork;
         final int positionSeconds;
         final int durationSeconds;
+        /** Whether the song plays over CarPlay, so that its cover may also be on the CarPlay screen. */
+        final boolean carPlay;
 
         Song(String title, String artist, String album, Bitmap artwork,
                 int positionSeconds, int durationSeconds) {
+            this(title, artist, album, artwork, positionSeconds, durationSeconds, false);
+        }
+
+        Song(String title, String artist, String album, Bitmap artwork,
+                int positionSeconds, int durationSeconds, boolean carPlay) {
+            this.carPlay = carPlay;
             this.title = title;
             this.artist = artist;
             this.album = album;
@@ -231,7 +239,8 @@ final class SongReader {
                 nextArtworkAttempt = now + (now - trackChangedAt < 20000 ? 1000 : 10000);
                 try {
                     Object image = artwork.invoke(remote, source, null);
-                    if (image instanceof Bitmap) {
+                    // A placeholder is no cover. Ask again, and leave room for the screen's cover.
+                    if (image instanceof Bitmap && !ScreenCovers.isPlaceholder((Bitmap) image)) {
                         Bitmap original = (Bitmap) image;
                         int max = Math.max(original.getWidth(), original.getHeight());
                         if (max > 256) {
@@ -248,7 +257,8 @@ final class SongReader {
                 }
             }
             if ((Integer) currentSource.invoke(remote) != activeSource) return null;
-            return new Song(title, artist, album, currentArtwork, positionSeconds, durationSeconds);
+            return new Song(title, artist, album, currentArtwork, positionSeconds, durationSeconds,
+                    source == CARPLAY);
         }
 
         private int numberField(Object payload, String method) {
