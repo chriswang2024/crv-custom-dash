@@ -7,27 +7,34 @@ import java.util.Random;
 public final class JamParserTest {
     private static final int RGBA_OFFSET = 12;
     private static final int MODULES = 25;
-    private static final NavParser.Gray HEADING = heading();
+    private static final NavParser.Gray HEADING = heading(42, 16, 6);
+    // The title as it reads with the mini player at the top right ("Queue &…").
+    private static final NavParser.Gray TRUNCATED_HEADING = heading(7, 30, 6);
 
     public static void main(String[] args) {
-        JamParser parser = new JamParser(HEADING);
+        JamParser parser = new JamParser(HEADING, TRUNCATED_HEADING);
         boolean[] modules = modules();
         for (int shift : new int[] {0, -96}) {
-            byte[] frame = new byte[RGBA_OFFSET + NavParser.FRAME_WIDTH * NavParser.FRAME_HEIGHT * 4];
-            drawHeading(frame, shift);
-            check(parser.parse(frame, RGBA_OFFSET) == null, "Heading without a QR");
-            drawCode(frame, shift, modules);
-            expectCode(parser, frame, shift, modules);
-
-            // Change both lines under the heading without changing the code.
-            fill(frame, 238 + shift, 112, 273, 20, 192);
-            fill(frame, 238 + shift, 154, 188, 15, 148);
-            expectCode(parser, frame, shift, modules);
-
-            fill(frame, 344 + shift, 23, HEADING.width, HEADING.height, 0);
-            check(parser.parse(frame, RGBA_OFFSET) == null, "QR on another CarPlay screen");
+            checkTitle(parser, modules, shift, HEADING, 344);
+            checkTitle(parser, modules, shift, TRUNCATED_HEADING, 188);
         }
         System.out.println("Spotify Jam QR checks passed.");
+    }
+
+    private static void checkTitle(JamParser parser, boolean[] modules, int shift, NavParser.Gray title, int titleLeft) {
+        byte[] frame = new byte[RGBA_OFFSET + NavParser.FRAME_WIDTH * NavParser.FRAME_HEIGHT * 4];
+        drawHeading(frame, title, titleLeft + shift);
+        check(parser.parse(frame, RGBA_OFFSET) == null, "Heading without a QR");
+        drawCode(frame, shift, modules);
+        expectCode(parser, frame, shift, modules);
+
+        // Change both lines under the heading without changing the code.
+        fill(frame, 238 + shift, 112, 273, 20, 192);
+        fill(frame, 238 + shift, 154, 188, 15, 148);
+        expectCode(parser, frame, shift, modules);
+
+        fill(frame, titleLeft + shift, 23, title.width, title.height, 0);
+        check(parser.parse(frame, RGBA_OFFSET) == null, "QR on another CarPlay screen");
     }
 
     private static void expectCode(JamParser parser, byte[] frame, int shift, boolean[] modules) {
@@ -38,11 +45,11 @@ public final class JamParserTest {
                 && !code.contains(625 + shift, 50), "Only the active row should accept taps");
     }
 
-    private static NavParser.Gray heading() {
-        Random random = new Random(42);
-        int[] pixels = new int[96];
+    private static NavParser.Gray heading(long seed, int width, int height) {
+        Random random = new Random(seed);
+        int[] pixels = new int[width * height];
         for (int i = 0; i < pixels.length; i++) pixels[i] = random.nextBoolean() ? 245 : 35;
-        return new NavParser.Gray(16, 6, pixels);
+        return new NavParser.Gray(width, height, pixels);
     }
 
     private static boolean[] modules() {
@@ -64,10 +71,10 @@ public final class JamParserTest {
         }
     }
 
-    private static void drawHeading(byte[] frame, int shift) {
-        for (int y = 0; y < HEADING.height; y++) {
-            for (int x = 0; x < HEADING.width; x++) {
-                pixel(frame, 344 + shift + x, 23 + y, HEADING.pixels[y * HEADING.width + x]);
+    private static void drawHeading(byte[] frame, NavParser.Gray title, int left) {
+        for (int y = 0; y < title.height; y++) {
+            for (int x = 0; x < title.width; x++) {
+                pixel(frame, left + x, 23 + y, title.pixels[y * title.width + x]);
             }
         }
     }

@@ -6,7 +6,10 @@ final class JamParser {
     private static final int DOCK_WIDTH = 96;
     private static final int CODE_LEFT = 139, CODE_TOP = 102;
     static final int CODE_SIZE = 80;
+    // The page title starts at HEADER_LEFT when no mini player is at the top right. With the mini player there, the
+    // title starts further left and is cut short ("Queue &…"), so a second label reads that form within the search range.
     private static final int HEADER_LEFT = 344, HEADER_TOP = 23;
+    private static final int HEADER_SEARCH_LEFT = 160;
     private static final double HEADER_MATCH = 0.84;
 
     static final class Code {
@@ -33,10 +36,11 @@ final class JamParser {
         }
     }
 
-    private final NavParser.Gray queueHeader;
+    private final NavParser.Gray queueHeader, truncatedHeader;
 
-    JamParser(NavParser.Gray queueHeader) {
+    JamParser(NavParser.Gray queueHeader, NavParser.Gray truncatedHeader) {
         this.queueHeader = queueHeader;
+        this.truncatedHeader = truncatedHeader;
     }
 
     static boolean inEitherRow(int x, int y) {
@@ -59,8 +63,7 @@ final class JamParser {
             if (!finder(frame, start, shift, size, 0, 0)
                     || !finder(frame, start, shift, size, farFinder, 0)
                     || !finder(frame, start, shift, size, 0, farFinder)) continue;
-            if (NavParser.match(frame, start, queueHeader, HEADER_LEFT + shift - 2, HEADER_LEFT + shift + 2,
-                    HEADER_TOP - 2, HEADER_TOP + 2) < HEADER_MATCH) return null;
+            if (headingScore(frame, start, shift) < HEADER_MATCH) return null;
             boolean[] dark = new boolean[size * size];
             for (int y = 0; y < size; y++) {
                 for (int x = 0; x < size; x++) dark[y * size + x] = dark(frame, start, shift, size, x, y);
@@ -68,6 +71,14 @@ final class JamParser {
             return new Code(shift, size, dark);
         }
         return null;
+    }
+
+    private double headingScore(byte[] frame, int start, int shift) {
+        int fromX = HEADER_LEFT + shift - HEADER_SEARCH_LEFT, toX = HEADER_LEFT + shift + 2;
+        int fromY = HEADER_TOP - 2, toY = HEADER_TOP + 2;
+        double title = NavParser.match(frame, start, queueHeader, fromX, toX, fromY, toY);
+        if (title >= HEADER_MATCH) return title;
+        return Math.max(title, NavParser.match(frame, start, truncatedHeader, fromX, toX, fromY, toY));
     }
 
     private static boolean finder(byte[] frame, int start, int shift, int size, int left, int top) {

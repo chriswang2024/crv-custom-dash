@@ -157,7 +157,10 @@ final class NavReader {
             capture(frame, main);
             if (capturePass != this) return;
             if (readJam) {
-                if (jamParser == null) jamParser = new JamParser(label(context, "spotify/queue-and-jam.png"));
+                if (jamParser == null) {
+                    jamParser = new JamParser(label(context, "spotify/queue-and-jam.png"),
+                            label(context, "spotify/queue-and-jam-truncated.png"));
+                }
                 jam.publish(jamRevision, jamParser.parse(frame, HEADER), tap);
             }
             if (readNavigation && !holdingNav) readBanner();
