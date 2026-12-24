@@ -123,7 +123,7 @@ Dashi needs a rooted head unit and a way to install APKs. If you aren't familiar
 
 Use **Show demo** to preview the cluster card without CarPlay, or **Check setup** to run the checks again.
 
-With a compatible Dashi range reader installed on the head unit, turn on **Cluster → Show vehicle range**.
+With the [range reader](range/README.md) installed on the head unit, turn on **Cluster → Show vehicle range**.
 Choose **Bottom right**, **Under directions**, or **Beside playback** under **Range position**. Dashi displays
 Honda’s distance-to-empty estimate in the car’s units and hides it when the reading is unavailable.
 
