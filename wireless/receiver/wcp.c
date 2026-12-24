@@ -20,7 +20,7 @@
 #define TRANSPORT_USB 1
 #define TRANSPORT_BLUETOOTH 2 /* IAP_TR_BT */
 #define LARGEST 16384
-#define NETWORK_ADDRESS "192.168.43.1" /* set on wlan0 by wireless_test.sh */
+#define NETWORK_ADDRESS "192.168.43.1" /* assigned to the CarPlay access point by wireless.sh */
 #define AIRPLAY_PORT 7000
 #define RECEIVER_VERSION "320.17"
 
@@ -165,7 +165,7 @@ static void send_start_session(void *core) {
     for (int i = 0; i < 32; i++) sprintf(session.public_key + 2 * i, "%02x", key[i]);
     strcpy(session.addresses[0], NETWORK_ADDRESS);
     session.address_count = 1;
-    if (link_local("wlan0", session.addresses[1], sizeof session.addresses[1])) session.address_count = 2;
+    if (link_local(wcp_config.interface, session.addresses[1], sizeof session.addresses[1])) session.address_count = 2;
 
     size_t length = wcp_start_session(&wcp_config, &session, bytes, sizeof bytes);
     void *m = length ? message(bytes, length) : NULL;

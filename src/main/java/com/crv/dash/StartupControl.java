@@ -87,7 +87,7 @@ final class StartupControl {
     }
 
     // Called once per tick, and immediately when preferences or ignition change.
-    // A failed or disconnected session stays wired until the next ignition or off/on toggle.
+    // The controller manages reconnects while Dashi keeps the lease current.
     void wireless(boolean requested) {
         if (!requested) {
             if (tryingWireless || !checkedWireless || wirelessLease.exists()) {

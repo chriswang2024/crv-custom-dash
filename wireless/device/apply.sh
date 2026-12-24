@@ -10,8 +10,11 @@ if $BB grep -q ' /system/bin/jmcs ' /proc/mounts; then
     echo "already applied"
     exit 1
 fi
-$BB cp /system/bin/jmcs $D/jmcs || exit 1
-$BB cmp /system/bin/jmcs $D/jmcs || exit 1
+# Reuse the previous copy only if it still matches the factory receiver.
+if ! $BB cmp /system/bin/jmcs $D/jmcs >/dev/null 2>&1; then
+    $BB cp /system/bin/jmcs $D/jmcs || exit 1
+    $BB cmp /system/bin/jmcs $D/jmcs || exit 1
+fi
 chmod 755 $D/jmcs $D/wrapper.sh $D/libwcp.so
 $BB mount -o bind $D/wrapper.sh /system/bin/jmcs || exit 1
 echo "mounted"
@@ -31,23 +34,36 @@ sleep 2
 start jmcs
 # Up once the same receiver has listened on port 7000 for 5 s, which spans Honda's own media restart about 3-4 s after
 # the receiver starts. The fixed 5 s + 7 s checks that were here took 12 s. The controller keeps watching afterwards.
+# Use boot time so the cost of checking sockets counts toward the five
+# seconds and a dashboard clock adjustment cannot shorten the check.
+listener_time() {
+    # Local port 7000 (1B58), TCP_LISTEN (0A), IPv4 or IPv6.
+    $BB awk 'NR == 1 {time=$1; next}
+        $2 ~ /:1B58$/ && $4 == "0A" {printf "%.0f\n", time * 100; exit}' /proc/uptime /proc/net/tcp /proc/net/tcp6
+}
 first=""
 stable=0
 i=0
 while [ "$i" -lt 28 ]; do
-    $BB usleep 500000
     i=$((i+1))
     now=$($BB pidof jmcs)
-    if [ -n "$now" ] && netstat -an | $BB grep -q ':7000 .*LISTEN'; then
-        if [ "$now" = "$first" ]; then stable=$((stable+1)); else first=$now; stable=0; fi
-        [ "$stable" -ge 10 ] && break
+    tick=$(listener_time)
+    if [ -n "$now" ] && [ -n "$tick" ]; then
+        if [ "$now" != "$first" ]; then first=$now; since=$tick; fi
+        stable=$((tick-since))
+        [ "$stable" -ge 500 ] && break
     else
         first=""
         stable=0
     fi
+    if [ "$stable" -gt 450 ]; then
+        $BB usleep $(((500-stable)*10000))
+    else
+        $BB usleep 500000
+    fi
 done
-echo "receiver pid $first, stable for $stable half seconds, after $i"
-if [ "$stable" -ge 10 ]; then
+echo "receiver pid $first, stable for $stable centiseconds after $i checks"
+if [ "$stable" -ge 500 ]; then
     echo "receiver is up with the library"
 else
     echo "receiver did not stay up: reverting"

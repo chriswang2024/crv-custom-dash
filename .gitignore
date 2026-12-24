@@ -2,6 +2,7 @@
 build/
 
 # Kept on this computer only
+VFN_Repo/
 local/
 nav-screenshots-iphone/
 README-DEV.md

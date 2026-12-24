@@ -437,7 +437,7 @@ public final class MainActivity extends Activity {
         else if ("wired".equals(state)) wirelessStatus = "Wireless CarPlay could not start. Wired CarPlay is available.";
         else wirelessStatus = "Enabling Wireless CarPlay…";
         wirelessRow.setHint("EXPERIMENTAL, WORKING BUT NOT 100% STABLE. Turn on to enable Wireless CarPlay. "
-                + "Uses the head unit’s Wi-Fi radio, so ADB over Wi-Fi will be disabled while Wireless CarPlay is on.\n"
+                + "The standalone hotspot disconnects Wi-Fi ADB. The wireless installer has an option to keep home Wi-Fi.\n"
                 + "Status: " + wirelessStatus);
 
         Ui.setTextIfChanged(updateText, Updater.status(this));

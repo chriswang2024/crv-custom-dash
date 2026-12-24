@@ -41,6 +41,7 @@ static size_t append(uint8_t *out, size_t capacity, size_t used, unsigned int id
 
 int wcp_config_parse(const char *text, struct wcp_config *config) {
     memset(config, 0, sizeof *config);
+    strcpy(config->interface, "wlan0");
     config->security = 2;
     int channel = 0;
     while (*text) {
@@ -51,6 +52,11 @@ int wcp_config_parse(const char *text, struct wcp_config *config) {
             memcpy(config->passphrase, text + 11, line - 11);
         } else if (line > 8 && strncmp(text, "channel=", 8) == 0) {
             channel = atoi(text + 8);
+        } else if (line >= 10 && strncmp(text, "interface=", 10) == 0) {
+            size_t length = line - 10;
+            if (!length || length >= sizeof config->interface) return 0;
+            memcpy(config->interface, text + 10, length);
+            config->interface[length] = '\0';
         }
         text += line;
         text += strspn(text, "\r\n");

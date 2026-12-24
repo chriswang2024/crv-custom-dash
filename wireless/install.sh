@@ -1,10 +1,15 @@
 #!/bin/sh
 # Installs Wireless CarPlay on a 2022 Honda CR-V MY16ADA head unit, from a computer with adb. See README.md.
-#   sh install.sh [head-unit-ip[:port]]
+#   sh install.sh [--keep-home-wifi] [head-unit-ip[:port]]
 # Run it from this folder (or anywhere: it finds its own files). It changes nothing under /system.
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+wifi_mode=
+if [ "${1:-}" = --keep-home-wifi ]; then
+    wifi_mode=keep-home-wifi
+    shift
+fi
 serial=${1:-}
 case "$serial" in '') ;; *:*) ;; *) serial=$serial:5555;; esac
 
@@ -15,12 +20,12 @@ command -v adb >/dev/null 2>&1 || die "adb was not found. Install Android Platfo
 
 # The bundle must be intact before anything is sent.
 cd "$here"
-for f in device/wireless.sh device/apply.sh device/revert.sh device/dispatch.sh device/wrapper.sh bin/libwcp.so bin/helper.apk; do
+for f in device/wireless.sh device/apply.sh device/revert.sh device/dispatch.sh device/wrapper.sh bin/libwcp.so bin/wifi-ap bin/helper.apk; do
     [ -f "$f" ] || die "Missing $f. Download the whole wireless folder again."
 done
 while read -r want name; do
     [ -n "$want" ] || continue
-    case "$name" in libwcp.so) file=bin/$name;; *) file=device/$name;; esac
+    case "$name" in libwcp.so|wifi-ap) file=bin/$name;; *) file=device/$name;; esac
     [ "$(sum "$file")" = "$want" ] || die "$file does not match MANIFEST. Download the wireless folder again."
 done < MANIFEST
 [ "$(sum bin/helper.apk)" = "$(cut -d' ' -f1 < bin/helper.apk.md5)" ] || die "bin/helper.apk does not match bin/helper.apk.md5."
@@ -41,7 +46,7 @@ adb -s "$serial" shell pm path com.crv.dash </dev/null | grep -q package: ||
 
 tmp=/data/local/tmp/crv-wireless
 adb -s "$serial" shell "rm -r $tmp; mkdir $tmp" </dev/null >/dev/null 2>&1 || true
-for f in device/wireless.sh device/apply.sh device/revert.sh device/dispatch.sh device/wrapper.sh device/setup.sh bin/libwcp.so MANIFEST; do
+for f in device/wireless.sh device/apply.sh device/revert.sh device/dispatch.sh device/wrapper.sh device/setup.sh bin/libwcp.so bin/wifi-ap MANIFEST; do
     adb -s "$serial" push "$f" "$tmp/$(basename "$f")" >/dev/null
 done
 
@@ -53,7 +58,7 @@ if [ -z "$path" ] || [ "$(device "/system/xbin/busybox md5sum $path" | cut -d' '
     die "The helper app did not install. Honda's installer sometimes refuses adb installs of a new app. Copy bin/helper.apk to the head unit and open it with the preinstalled Honda Installer, then run this script again."
 fi
 
-result=$(device "sh $tmp/setup.sh install $tmp")
+result=$(device "sh $tmp/setup.sh install $tmp $wifi_mode")
 echo "$result"
 case "$result" in *"setup: ok"*) ;; *) die "Not installed.";; esac
 adb -s "$serial" shell "rm -r $tmp" </dev/null >/dev/null 2>&1 || true

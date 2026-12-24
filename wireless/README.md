@@ -38,6 +38,18 @@ fragile. Read [what to expect](#what-to-expect) and [the risks](#risks) before y
 3. If it says the helper app did not install, Honda's installer refused the `adb install`. Copy `bin/helper.apk` to
    the head unit and open it with the preinstalled Honda Installer, then run `install.sh` again.
 
+### Keep home Wi-Fi connected (experimental)
+
+Install with `sh install.sh --keep-home-wifi <head-unit-ip>`. Join your home Wi-Fi from Honda's Wi-Fi settings before
+switching Wireless CarPlay on. Dashi starts the CarPlay hotspot on a second interface using the same channel, so
+you can keep using ADB at the head unit's home-network address. When the head unit has no Wi-Fi client connection
+at startup, Dashi uses the standalone hotspot.
+
+This mode accepts channels 1–11, 149, 153, 157, 161, and 165. It needs the CarPlay subnet, `192.168.43.0/24`,
+available. If the second hotspot cannot start while home Wi-Fi is connected, the controller restores wired CarPlay.
+To switch back to the standalone hotspot, turn Wireless CarPlay off and remove `/data/local/crv-wcp/keep-home-wifi`
+as root.
+
 ## Use
 
 1. Park. Pair your iPhone with HandsFreeLink, leave Bluetooth and Wi-Fi on, and unplug USB.
@@ -64,12 +76,14 @@ Measured on the tested car, from the moment Dashi starts it:
   switches it off about 8 seconds after key-off, or defers it to the next wake.
 - **Sound sometimes comes out of HandsFreeLink** instead of CarPlay after the screen appears. Choose **CarPlay** in
   the iPhone's AirPlay output menu (or the Control Center audio output) and the sound moves over.
-- **Some starts do not connect.** Dashi then shows "Wireless CarPlay could not start. Wired CarPlay is
-  available.", or nothing happens for a while and it gives up after about 80 seconds. Switch Wireless CarPlay off
-  and on again, or plug the iPhone in with a cable. In a few failed runs the iPhone joined the Wi-Fi network and never
-  opened CarPlay. The cause is not known.
-- **Wi-Fi ADB disconnects** when it starts, because the head unit's single Wi-Fi radio becomes the access point.
-  Use ADB before you switch it on, or after you switch it off. Dashi's own self-updates also wait.
+- **Some starts do not connect.** After a negotiation timeout, a dropped session, or a receiver or hotspot process
+  exit during negotiation or playback, Dashi restores the factory receiver and tries again. It also retries when it
+  cannot find a ready hands-free phone. It makes up to three retries, waiting 5, 15 and 30 seconds between cleanup
+  and the next attempt. A stable connection resets the retry count. Key-off, switching Wireless CarPlay off or
+  plugging the iPhone into the driver-side port cancels retries. If Dashi gives up, toggle Wireless CarPlay or
+  use the driver-side USB port.
+- **The standalone hotspot disconnects Wi-Fi ADB** when it starts. Use the experimental home Wi-Fi option above
+  if you need both connections. Dashi's self-updates wait while Wireless CarPlay is active.
 - Calls: it will not start while a call is active or a second phone is on hands-free.
 
 ## Risks
@@ -112,6 +126,7 @@ app. Dashi, its other features and wired CarPlay are not affected.
 | `/data/local/crv-wcp/wrapper.sh` | Mounted over `/system/bin/jmcs` to load `libwcp.so`. |
 | `/data/local/crv-wcp/dispatch.sh` | Reaches the system's shared mount namespace through the head unit's own ADB client on `127.0.0.1:5555`. |
 | `/data/local/crv-wcp/libwcp.so` | `bin/libwcp.so`, built from [`receiver/`](receiver/). Tells the iPhone the car supports wireless CarPlay, answers its Wi-Fi request, and adds the audio formats the wireless protocol needs. |
+| `/data/local/crv-wcp/wifi-ap` | `bin/wifi-ap`, a statically built helper that creates and removes the separate CarPlay hotspot interface. |
 | `/data/local/crv-wcp/libmedia_core_service_jni.so` | Honda's media library from this head unit with one byte changed. Made by the installer. |
 | `com.crv.wcp` | The helper app, `bin/helper.apk`, built from [`helper/`](helper/). It checks the live phone and call state, drops Bluetooth audio and reconnects hands-free so Honda's own service opens CarPlay. |
 

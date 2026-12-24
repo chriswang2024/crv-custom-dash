@@ -8,7 +8,8 @@ is bind-mounted over the receiver. It does nothing in any other process. On Blue
 - adds the wireless CarPlay transport to the receiver's identification message (`wcp_msg.c`, `wcp.c`),
 - answers the iPhone's request for the Wi-Fi details (`0x5702` → `0x5703`) and its CarPlay start-session request with
   the network name, passphrase and channel from `/data/local/crv-wcp/wcp.conf`, which `wireless.sh` writes for each
-  start (`wcp_msg.c`),
+  start. The same config selects the interface used to find the hotspot's IPv6 link-local address (`wlan0` by
+  default, or `dashiap0` when keeping home Wi-Fi connected).
 - patches the receiver's AirPlay audio setup in memory: AAC-LC and Opus decoders, the extra audio formats and the
   main-audio routing (`wcp_audio.c`, `wcp_aac.c`, `wcp_opus.c`),
 - checks the bytes it is about to patch against a table made for the tested receiver, and changes nothing if one
@@ -32,6 +33,14 @@ with the settings in `opus/config.h`. Its licence is in `licenses/opus-COPYING.t
 rebuild is not expected to be byte-identical to the shipped file, and the controller only accepts the shipped one
 (it checks the MD5 sum listed in `../MANIFEST`). To use your own build, change that sum in `../device/wireless.sh`
 (`checked_files`) and `../MANIFEST`.
+
+`wifi-ap.c` builds the separate interface helper. The install includes a static ARM build, using Zig 0.15.2:
+
+```sh
+zig cc -target arm-linux-musleabi -mcpu=cortex_a9 -Os -static -s -Wall -Wextra -Werror wifi-ap.c -o wifi-ap
+```
+
+Update its checksum in the same two files when replacing the binary.
 
 ## What it patches
 

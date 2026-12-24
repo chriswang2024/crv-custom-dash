@@ -11,6 +11,7 @@
 struct wcp_config {
     char ssid[33];
     char passphrase[64];
+    char interface[16];
     uint8_t security; /* 2 = WPA/WPA2 */
     uint8_t channel;
 };
@@ -25,7 +26,7 @@ struct wcp_session {
     const char *source_version;
 };
 
-/* Reads "ssid=", "passphrase=", "channel=" lines. Returns 1 if all three are usable. */
+/* Reads the required SSID, passphrase and channel, with an optional AP interface (default wlan0). */
 int wcp_config_parse(const char *text, struct wcp_config *config);
 
 /*

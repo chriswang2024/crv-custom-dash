@@ -15,6 +15,7 @@ import android.os.Parcel;
 import android.os.SystemClock;
 import android.util.Log;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.FileOutputStream;
 import java.util.Collections;
@@ -63,7 +64,8 @@ public class AuthStart extends Service {
     private volatile IBinder carPlay;
     private volatile IBinder media;
     private volatile boolean attached; // the receiver has asked for the authentication call
-    private Thread channel;
+    private volatile Thread channel;
+    private volatile Thread signal;
     private boolean mediaBound;
     private volatile BluetoothA2dp audio;
     private volatile BluetoothProfile headset;
@@ -163,14 +165,23 @@ public class AuthStart extends Service {
             });
             return START_NOT_STICKY;
         }
-        if (intent != null && intent.hasExtra("prepare") && audioDrop == null) {
-            final String session = intent.getStringExtra("prepare");
+        if (intent != null && (intent.hasExtra("prepare") || intent.hasExtra("stage")) && audioDrop == null) {
+            final boolean staged = intent.hasExtra("stage");
+            final String session = intent.getStringExtra(staged ? "stage" : "prepare");
             if (session != null && session.matches("[0-9a-z-]{1,80}")) {
                 preparing = true;
                 audioDrop = after(0, new Runnable() {
                     @Override
                     public void run() {
-                        prepare(session);
+                        if (staged) {
+                            try (FileOutputStream status = openFileOutput("wireless.phone", MODE_PRIVATE)) {
+                                status.write(("warming-" + session).getBytes("US-ASCII"));
+                            } catch (IOException unavailable) {
+                                Log.w(TAG, "helper: cannot report warmup", unavailable);
+                            }
+                            if (!awaitSignal("prepare", session, 12_000)) return;
+                        }
+                        prepare(session, staged);
                     }
                 });
             }
@@ -194,17 +205,11 @@ public class AuthStart extends Service {
         if (intent != null && intent.getBooleanExtra("quiet", false) && audioDrop == null) {
             dropBluetoothAudio();
         }
-        if (intent != null && intent.getBooleanExtra("connect", false) && channel == null) {
+        if (intent != null && intent.getBooleanExtra("connect", false)) {
             // Only the controller that prepared this phone can request an early start.
             // Older launchers still leave time for the factory automatic connection.
             String ticket = intent.getStringExtra("prepared");
-            if (ticket != null && !ticket.equals(preparedTicket)) return START_NOT_STICKY;
-            channel = after(ticket == null ? FIRST_WAIT_MS : 0, new Runnable() {
-                @Override
-                public void run() {
-                    openChannel();
-                }
-            });
+            requestChannel(ticket);
         }
         return START_NOT_STICKY;
     }
@@ -258,8 +263,29 @@ public class AuthStart extends Service {
         }
     }
 
+    private synchronized void requestChannel(String ticket) {
+        if (channel != null || attached || (ticket != null && !ticket.equals(preparedTicket))) return;
+        channel = after(ticket == null ? FIRST_WAIT_MS : 0, this::openChannel);
+    }
+
+    // Only the root controller can create these per-attempt signals. The
+    // launcher's normal checks still gate both Bluetooth operations.
+    private boolean awaitSignal(String phase, String session, long limit) {
+        File marker = new File("/data/local/crv-wcp", phase + "-" + session);
+        long deadline = SystemClock.elapsedRealtime() + limit;
+        try {
+            while (!attached && SystemClock.elapsedRealtime() < deadline) {
+                if (marker.isFile()) return true;
+                Thread.sleep(100);
+            }
+        } catch (InterruptedException stopped) {
+            return false;
+        }
+        return false;
+    }
+
     /** On ignition, wait for pairing to settle before the receiver or Wi-Fi is touched. */
-    private void prepare(String session) {
+    private void prepare(String session, boolean staged) {
         BluetoothDevice candidate = null;
         long quietSince = 0;
         boolean requested = false;
@@ -311,8 +337,13 @@ public class AuthStart extends Service {
                 if (now - quietSince < (requested ? 1000 : 1500)) continue;
                 present = Collections.singletonList(phone);
                 preparedTicket = session;
+                if (staged) {
+                    signal = after(0, () -> {
+                        if (awaitSignal("connect", session, 60_000)) requestChannel(session);
+                    });
+                }
                 try (FileOutputStream ready = openFileOutput("wireless.phone", MODE_PRIVATE)) {
-                    ready.write(session.getBytes("US-ASCII"));
+                    ready.write((staged ? "staged-" + session : session).getBytes("US-ASCII"));
                 }
                 Log.i(TAG, "helper: hands-free ready, Bluetooth audio inactive");
                 watchAudio(phone);
@@ -656,6 +687,7 @@ public class AuthStart extends Service {
 
     @Override
     public void onDestroy() {
+        if (signal != null) signal.interrupt();
         if (channel != null) {
             channel.interrupt();
         }
