@@ -242,6 +242,17 @@ trace_helper() {
     done
     helper_lines=$total
 }
+# This attempt starts with a fresh helper event file. A slow request result alone
+# is inconclusive. Wait for the helper to abandon it, and let a late attach win.
+channel_stalled() {
+    [ "$seen" = no ] && [ "$joined" = no ] && [ -s "$CHANNEL" ] || return 1
+    $BB awk '
+        $0 == "request hung, not asking again" {hung=1}
+        $0 == "receiver attached the phone" || $0 == "channel attached" {attached=1}
+        END {exit !(hung && !attached)}' "$CHANNEL" || return 1
+    # The socket can come up while we read the helper events.
+    ! session
+}
 # Wi-Fi joined without a CarPlay connection is a different failure from never joining.
 trace_station() {
     [ "$joined" = no ] || return 0
@@ -762,6 +773,10 @@ attempt() {
             if session; then
                 publish connected
                 ready=1
+            elif channel_stalled; then
+                reason="Bluetooth channel request stalled"
+                retry=yes
+                return 1
             elif [ "$i" -ge 80 ]; then
                 reason="wireless negotiation timed out"
                 retry=yes
