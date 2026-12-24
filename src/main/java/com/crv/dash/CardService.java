@@ -61,6 +61,7 @@ public final class CardService extends Service {
     private ClimateScreen climate;
     private boolean destroyed, reading, cardActive;
     private SongReader songs;
+    private VehicleRangeReader range;
     private NavReader navigation;
     private JamOverlay jam;
     private SongReader.Song track;
@@ -96,6 +97,7 @@ public final class CardService extends Service {
         ignition = new IgnitionReader(this, () -> main.post(this::reconcile));
         page = new ClusterPageReader(this, this::reconcile);
         songs = new SongReader(this);
+        range = new VehicleRangeReader(this, this::renderRange);
         jam = new JamOverlay(this, () -> navigation.captureAfterTap());
         navigation = new NavReader(this, card -> {
             navCard = card;
@@ -137,6 +139,7 @@ public final class CardService extends Service {
         bubbles.stop();
         ignition.stop();
         songs.stop();
+        range.close();
         if (buttons != null) buttons.stop();
         readerThread.quit();
         IgnitionReader.append(System.currentTimeMillis() + " service destroyed");
@@ -186,6 +189,7 @@ public final class CardService extends Service {
             buttons = null;
         }
         if (!card || state <= 0) {
+            range.update(false);
             startup.feedback(feedback, false, false);
             page.stop();
             hide();
@@ -210,9 +214,12 @@ public final class CardService extends Service {
         }
         if (presentation == null) show();
         navigation.update(presentation != null, showJam);
+        boolean visible = view != null && page.isNavigation();
+        range.update(visible && CardSettings.showRange(this));
         if (view != null) {
             // The view includes the opaque page cover. Yield it during interruptions and page changes.
-            view.setVisibility(page.isNavigation() ? android.view.View.VISIBLE : android.view.View.INVISIBLE);
+            view.setVisibility(visible ? android.view.View.VISIBLE : android.view.View.INVISIBLE);
+            renderRange();
         }
         startup.feedback(feedback, view != null && buttons != null && buttons.isListening()
                 && page.hasStatusConnection(), page.isClear());
@@ -245,6 +252,10 @@ public final class CardService extends Service {
 
     private void render() {
         if (view != null) view.setData(track, navCard);
+    }
+
+    private void renderRange() {
+        if (view != null) view.setRange(range.latest(), CardSettings.rangePlacement(this));
     }
 
     private void show() {

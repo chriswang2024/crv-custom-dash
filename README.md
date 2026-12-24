@@ -123,6 +123,10 @@ Dashi needs a rooted head unit and a way to install APKs. If you aren't familiar
 
 Use **Show demo** to preview the cluster card without CarPlay, or **Check setup** to run the checks again.
 
+With a compatible Dashi range reader installed on the head unit, turn on **Cluster → Show vehicle range**.
+Choose **Bottom right**, **Under directions**, or **Beside playback** under **Range position**. Dashi displays
+Honda’s distance-to-empty estimate in the car’s units and hides it when the reading is unavailable.
+
 ## Diagnostic logs
 
 Dashi keeps a rolling log of up to 20 MB in `/sdcard/crv-dash/logs` on the head unit, so that a problem such as a failed wireless connection can be looked into after it happens. It records timings and states from the CarPlay, Bluetooth and Wi-Fi software, not the audio or your music. Bluetooth addresses, phone names and Wi-Fi names are masked as they are written, and lines that could hold a password or a song title are dropped. Nothing leaves the head unit unless you copy the files off and send them. Look through them before you post them. Turn **Keep diagnostic logs** off in Dashi to stop recording, or tap **Clear logs** to delete them.

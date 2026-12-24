@@ -1,6 +1,7 @@
 package com.crv.dash;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Presentation;
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -55,6 +56,7 @@ public final class MainActivity extends Activity {
     private TextView albumText;
     private ToggleRow cardRow;
     private ToggleRow feedbackRow;
+    private TextView rangePosition;
     private ToggleRow wirelessRow;
     private ToggleRow autoRow;
     private ToggleRow logsRow;
@@ -249,6 +251,17 @@ public final class MainActivity extends Activity {
         feedbackRow = ui.toggle("Track and volume changes", CardSettings.feedback(this));
         card.addView(feedbackRow.view);
         card.addView(ui.divider());
+        ToggleRow rangeRow = ui.toggle("Show vehicle range", CardSettings.showRange(this));
+        rangeRow.setHint("Show distance to empty on the cluster card.");
+        rangeRow.setListener(checked -> {
+            CardSettings.setShowRange(this, checked);
+            settingsChanged();
+        });
+        card.addView(rangeRow.view);
+        rangePosition = ui.button("", false, tapped -> chooseRangePlacement());
+        card.addView(rangePosition, ui.spaced(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0, 4, 0, 4));
+        card.addView(ui.divider());
         wirelessRow = ui.toggle("Wireless CarPlay", CardSettings.wireless(this));
         card.addView(wirelessRow.view);
 
@@ -266,6 +279,19 @@ public final class MainActivity extends Activity {
             settingsChanged();
         });
         return card;
+    }
+
+    private void chooseRangePlacement() {
+        RangePlacement[] placements = RangePlacement.values();
+        String[] labels = new String[placements.length];
+        for (int i = 0; i < placements.length; i++) labels[i] = placements[i].label;
+        new AlertDialog.Builder(this).setTitle("Range position")
+                .setSingleChoiceItems(labels, CardSettings.rangePlacement(this).ordinal(), (dialog, which) -> {
+                    CardSettings.setRangePlacement(this, placements[which]);
+                    dialog.dismiss();
+                    settingsChanged();
+                })
+                .setNegativeButton("Cancel", null).show();
     }
 
     private View setupCard() {
@@ -373,6 +399,11 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshSettings() {
+        RangePlacement placement = CardSettings.rangePlacement(this);
+        boolean showRange = CardSettings.showRange(this);
+        rangePosition.setVisibility(showRange ? View.VISIBLE : View.GONE);
+        Ui.setTextIfChanged(rangePosition, "Range position · " + placement.label);
+        if (panel != null && demoPreview) panel.setRange(showRange ? "95 mi" : null, placement);
         boolean wireless = CardSettings.wireless(this);
         String state = StartupControl.wirelessState();
         boolean testing = WifiTest.isRunning(this);
@@ -508,6 +539,7 @@ public final class MainActivity extends Activity {
             if (demoCards == null) demoCards = DemoCards.create(this);
         }
         content.setData(demo ? demoSong() : song, demo ? demoNav() : null);
+        if (demo) content.setRange(CardSettings.showRange(this) ? "95 mi" : null, CardSettings.rangePlacement(this));
         candidate.setContentView(content);
         Window window = candidate.getWindow();
         window.setType(WindowManager.LayoutParams.TYPE_SYSTEM_ERROR);

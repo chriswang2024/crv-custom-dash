@@ -73,6 +73,11 @@ final class ClusterView extends View {
     private static final float LAST_BASELINE = 128;
     private static final float LINE_STEP = 21;
     private static final float PROGRESS_TOP = 141;
+    private static final float RANGE_METADATA_BASELINE = 130;
+    // With the range at the bottom right, the text and progress beside the artwork move up to make its row. A title
+    // on two lines is drawn smaller to stay on the card.
+    private static final float FOOTER_LIFT = 17;
+    private static final float TITLE_MIN_WITH_FOOTER = 21;
     // The font's capital height and descender depth, as fractions of the text size.
     private static final float CAP_HEIGHT = 0.70f;
     private static final float DESCENT = 0.20f;
@@ -105,6 +110,7 @@ final class ClusterView extends View {
     // Decided once in setData() so the layout cannot change between setData() and onDraw().
     private boolean showArt;
     private final SplitCard splitCard;
+    private final ClusterRange range;
     private final VolumeRow volume;
     private final SkipMotion skip;
     private SongReader.Song shownSong;
@@ -139,8 +145,19 @@ final class ClusterView extends View {
         progressTrackPaint.setColor(0xff455361);
         progressPaint.setColor(0xffe8eef4);
         splitCard = new SplitCard(face);
+        range = new ClusterRange(face);
         volume = new VolumeRow(this, face);
         skip = new SkipMotion(this);
+    }
+
+    void setRange(String reading, RangePlacement placement) {
+        RangePlacement previous = range.visiblePlacement();
+        if (!range.set(reading, placement)) return;
+        if (previous != range.visiblePlacement()) {
+            skip.cancelSlide();
+            if (navigation == null) fitText(shownSong);
+        }
+        invalidate();
     }
 
     void showVolume(int value) {
@@ -296,12 +313,16 @@ final class ClusterView extends View {
 
     /** The largest size at which the title fits on one line, or TITLE_MIN, where it may take two. */
     private float titleSize(String title, float width) {
+        boolean reserveRange = range.has(RangePlacement.UNDER_DIRECTIONS);
+        float min = reserveRange ? 19
+                : range.has(RangePlacement.BOTTOM_RIGHT) ? TITLE_MIN_WITH_FOOTER : TITLE_MIN;
+        float max = reserveRange ? 34 : TITLE_MAX;
         if (NO_SONG.equals(title)) return TITLE_MIN;
-        for (float size = TITLE_MAX; size > TITLE_MIN; size--) {
+        for (float size = max; size > min; size--) {
             titlePaint.setTextSize(size);
             if (titlePaint.measureText(title) <= width) return size;
         }
-        return TITLE_MIN;
+        return min;
     }
 
     /** Center-crops the artwork to a square and maps it onto the rounded artwork area. */
@@ -333,13 +354,21 @@ final class ClusterView extends View {
         canvas.drawRect(PAGE_COVER, background);
         canvas.translate(0, CARD_DROP);
         if (navigation != null) {
-            splitCard.draw(canvas, volume, skip, progress);
+            splitCard.draw(canvas, volume, skip, progress, range);
             canvas.restore();
             return;
         }
         canvas.drawRoundRect(new RectF(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM), 22, 22, background);
+        boolean footer = range.has(RangePlacement.BOTTOM_RIGHT);
         if (!skip.drawSong(canvas)) drawSong(canvas);
+        canvas.save();
+        if (footer) canvas.translate(0, -FOOTER_LIFT);
         drawProgress(canvas);
+        canvas.restore();
+        if (footer) range.drawFooter(canvas, showArt ? COLUMN_RIGHT_WITH_ART : TIME_RIGHT_NO_ART);
+        if (range.has(RangePlacement.UNDER_DIRECTIONS)) {
+            range.drawUnderMetadata(canvas, showArt ? TEXT_CENTER_WITH_ART : CENTER_X, RANGE_METADATA_BASELINE);
+        }
         canvas.restore();
     }
 
@@ -364,10 +393,12 @@ final class ClusterView extends View {
             artPaint.setColor(Color.BLACK);
         }
         float textCenter = hasArt ? TEXT_CENTER_WITH_ART : CENTER_X;
+        boolean reserveRange = range.has(RangePlacement.UNDER_DIRECTIONS);
         // A missing artist or album lets the lines above move down, so there is no hole above the progress bar.
-        float baseline = LAST_BASELINE;
+        float lift = range.has(RangePlacement.BOTTOM_RIGHT) ? FOOTER_LIFT : 0;
+        float baseline = reserveRange ? LAST_BASELINE - 20 : LAST_BASELINE - lift;
         // The top of whatever ends up directly under the title.
-        float below = PROGRESS_TOP;
+        float below = reserveRange ? RANGE_METADATA_BASELINE - 17 : PROGRESS_TOP - lift;
         if (!album.isEmpty()) {
             canvas.drawText(album, textCenter, baseline, albumPaint);
             below = baseline - albumPaint.getTextSize() * CAP_HEIGHT;
@@ -388,8 +419,11 @@ final class ClusterView extends View {
 
     private void drawProgress(Canvas canvas) {
         boolean hasArt = showArt;
-        int alpha = volume.draw(canvas, hasArt ? COLUMN_LEFT_WITH_ART : TIME_LEFT_NO_ART,
-                hasArt ? COLUMN_RIGHT_WITH_ART : TIME_RIGHT_NO_ART, 143.5f, hasArt ? 40 : 66);
+        float timeLeft = hasArt ? COLUMN_LEFT_WITH_ART : TIME_LEFT_NO_ART;
+        float timeRight = range.drawBesidePlayback(canvas,
+                hasArt ? COLUMN_RIGHT_WITH_ART : TIME_RIGHT_NO_ART, 151);
+        int alpha = volume.draw(canvas, timeLeft, timeRight, 143.5f,
+                Math.min(hasArt ? 40 : 66, (timeRight - timeLeft) / 4));
         if (alpha == 0) return;
         // Progress sits directly under the album name. With artwork, the times sit at the ends of the
         // text column and the bar fills the space between them on the same line.
@@ -397,11 +431,13 @@ final class ClusterView extends View {
         String durationText = progress.durationText();
         float barLeft = BAR_LEFT_NO_ART;
         float barRight = BAR_RIGHT_NO_ART;
-        float timeLeft = TIME_LEFT_NO_ART;
-        float timeRight = TIME_RIGHT_NO_ART;
-        if (hasArt) {
-            timeLeft = COLUMN_LEFT_WITH_ART;
-            timeRight = COLUMN_RIGHT_WITH_ART;
+        boolean beside = range.has(RangePlacement.BESIDE_PLAYBACK);
+        if (beside) {
+            float room = (timeRight - timeLeft - 2 * TIME_GAP - 16) / 2;
+            positionText = truncate(positionText, timePaint, room);
+            durationText = truncate(durationText, timePaint, room);
+        }
+        if (hasArt || beside) {
             barLeft = timeLeft + timePaint.measureText(positionText) + TIME_GAP;
             barRight = timeRight - timePaint.measureText(durationText) - TIME_GAP;
         }
