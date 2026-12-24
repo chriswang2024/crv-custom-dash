@@ -45,6 +45,10 @@ You can turn these features on or off under **Head unit** in Dashi. Both climate
     <td><img src="docs/media/draft/spotify-jam.gif" alt="A sample Jam code expands over the queue, then shrinks back when dismissed."></td>
     <td><b>Spotify Jam</b><br><br>Open <b>Queue &amp; Jam</b> in Spotify on CarPlay. Tap the QR code to enlarge it so passengers can scan from their seats. Tap outside the code to return to the queue.</td>
   </tr>
+  <tr>
+    <td><img src="docs/media/range-corner.png" alt="The cluster card with a fuel pump icon and 388 miles of range at the bottom left, level with the outside temperature, odometer and clock."></td>
+    <td><b>Vehicle range</b><br><br>Shows your distance to empty in the bottom left of the cluster, beside the outside temperature.</td>
+  </tr>
 </table>
 
 ## Settings and setup check
@@ -123,9 +127,9 @@ Dashi needs a rooted head unit and a way to install APKs. If you aren't familiar
 
 Use **Show demo** to preview the cluster card without CarPlay, or **Check setup** to run the checks again.
 
-With the [range reader](range/README.md) installed on the head unit, turn on **Cluster → Show vehicle range**.
-Choose **Bottom right**, **Under directions**, or **Beside playback** under **Range position**. Dashi displays
-Honda’s distance-to-empty estimate in the car’s units and hides it when the reading is unavailable.
+To show your distance to empty, park, then tap **Install range reader** under **Cluster** and turn on **Show vehicle range**. Dashi displays Honda’s distance-to-empty estimate to the left of the outside temperature, in the car’s units, and hides it when the reading is unavailable.
+
+Honda only gives the range to system apps, so the reader is a small one that Dashi adds to the head unit's system partition. It is **experimental**, has been tested on one 2022 CR-V, and writing to the system partition carries some risk. It is granted Honda's permission to read and write vehicle data, but it only reads the range and only answers Dashi ([source](src/reader/)). Tap **Uninstall range reader** to remove it. Do this before uninstalling Dashi, or the reader stays on the head unit.
 
 ## Diagnostic logs
 
@@ -144,7 +148,8 @@ Android only accepts an update signed with the same key as the installed app, so
 | Path | Contents |
 | --- | --- |
 | `src/main/java/com/crv/dash/` | The app |
-| `src/main/assets/` | Font and the small label images used to find the directions |
+| `src/main/assets/` | Font, the small label images used to find the directions and the range reader's install script |
+| `src/reader/` | The range reader, a second app packed into Dashi |
 | `wireless/` | Wireless CarPlay: installer, on-unit scripts, helper app and receiver library source ([guide](wireless/README.md)) |
 | `.github/workflows/release.yml` | Builds and publishes each release |
 | `docs/media/` | README demos and screenshots |

@@ -241,7 +241,7 @@ public final class CardService extends Service {
     private void autoUpdate() {
         if (destroyed || ignition.state() <= 0 || !CardSettings.autoUpdate(this) || ++autoTries > AUTO_TRIES) return;
         // Installing closes the app, which would interrupt these.
-        boolean busy = WifiTest.isRunning(this) || StartupControl.wirelessBusy();
+        boolean busy = WifiTest.isRunning(this) || StartupControl.wirelessBusy() || RangeInstaller.isBusy();
         if (busy || !Updater.start(this, true, reached -> {
             if (reached) CardSettings.setLastAutoUpdateCheck(this, System.currentTimeMillis());
             else main.postDelayed(autoUpdateTick, AUTO_RETRY_MS);
@@ -255,7 +255,7 @@ public final class CardService extends Service {
     }
 
     private void renderRange() {
-        if (view != null) view.setRange(range.latest(), CardSettings.rangePlacement(this));
+        if (view != null) view.setRange(range.latest());
     }
 
     private void show() {

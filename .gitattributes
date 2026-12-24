@@ -1,3 +1,2 @@
 # Shell scripts run on the head unit, which needs Unix line endings.
 *.sh text eol=lf
-range/MANIFEST text eol=lf

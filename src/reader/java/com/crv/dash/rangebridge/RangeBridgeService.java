@@ -68,8 +68,11 @@ public final class RangeBridgeService extends Service {
         super.onDestroy();
     }
 
+    /**
+     * The only gate: the caller must be Dashi, signed like this reader. No Android permission is used, because
+     * Android would only grant one to a Dashi installed after the reader.
+     */
     private void enforceDashiCaller() {
-        enforceCallingPermission(RangeApi.PERMISSION, "Dashi range permission required");
         PackageManager packages = getPackageManager();
         try {
             int dashiUid = packages.getApplicationInfo(RangeApi.DASHI_PACKAGE, 0).uid;

@@ -127,6 +127,50 @@ try {
         $archive.Dispose()
     }
 
+    # Keep the signing key so subsequent builds can update this APK on the head unit.
+    if (-not (Test-Path -LiteralPath $testKey -PathType Leaf)) {
+        $newKey = Join-Path $stage 'new-test-key.jks'
+        Invoke-BuildTool $keytool @('-genkeypair', '-noprompt', '-keystore', $newKey, '-storetype', 'JKS',
+            '-alias', 'custom-dash-test', '-storepass', 'android', '-keypass', 'android',
+            '-dname', 'CN=Custom Dash Test', '-keyalg', 'RSA', '-keysize', '2048',
+            '-sigalg', 'SHA256withRSA', '-validity', '10000')
+        try {
+            [IO.File]::Move($newKey, $testKey)
+        } catch [IO.IOException] {
+            if (-not (Test-Path -LiteralPath $testKey -PathType Leaf)) {
+                throw
+            }
+        }
+    }
+    $signArguments = @('-jar', $signerJar, 'sign', '--ks', $testKey, '--ks-key-alias', 'custom-dash-test',
+        '--ks-pass', 'pass:android', '--key-pass', 'pass:android', '--min-sdk-version', '17',
+        '--v1-signing-enabled', 'true', '--v2-signing-enabled', 'false', '--v3-signing-enabled', 'false',
+        '--v4-signing-enabled', 'false')
+
+    # The range reader is a second app that Dashi carries as an asset and can install. It only answers a Dashi
+    # signed with the same key, so it is built and signed here.
+    $readerRoot = Join-Path $PSScriptRoot 'src/reader'
+    $readerStage = Join-Path $stage 'reader'
+    $readerClasses = Join-Path $readerStage 'classes'
+    $readerAssets = Join-Path $stage 'reader-assets'
+    $readerAsset = Join-Path $readerAssets 'range/reader.apk'
+    New-Item -ItemType Directory -Path $readerClasses, (Split-Path $readerAsset) | Out-Null
+    $readerSources = @(Get-ChildItem -LiteralPath (Join-Path $readerRoot 'java') -Recurse -File -Filter '*.java' |
+        ForEach-Object FullName)
+    $readerJar = Join-Path $readerStage 'compiled.jar'
+    $readerUnsigned = Join-Path $readerStage 'unsigned.apk'
+    $readerAligned = Join-Path $readerStage 'aligned.apk'
+    Invoke-BuildTool $javac (@('--release', '8', '-Xlint:-options', '-encoding', 'UTF-8', '-classpath', $androidJar,
+        '-d', $readerClasses) + $readerSources)
+    Invoke-BuildTool $jar @('cf', $readerJar, '-C', $readerClasses, '.')
+    Invoke-BuildTool $java @('-cp', $d8Jar, 'com.android.tools.r8.D8', '--min-api', '17', '--lib', $androidJar,
+        '--output', $readerStage, $readerJar)
+    Invoke-BuildTool $aapt @('package', '-f', '-M', (Join-Path $readerRoot 'AndroidManifest.xml'), '-I', $androidJar,
+        '-F', $readerUnsigned)
+    Invoke-BuildTool $jar @('uf', $readerUnsigned, '-C', $readerStage, 'classes.dex')
+    Invoke-BuildTool $zipalign @('-f', '4', $readerUnsigned, $readerAligned)
+    Invoke-BuildTool $java ($signArguments + @('--out', $readerAsset, $readerAligned))
+
     $classPath = $androidJar + [IO.Path]::PathSeparator + $conscryptJar
     Invoke-BuildTool $javac (@('--release', '8', '-Xlint:-options', '-encoding', 'UTF-8', '-classpath', $classPath,
         '-d', $classes) + $sources)
@@ -143,6 +187,7 @@ try {
     if (Test-Path -LiteralPath $assetRoot -PathType Container) {
         $aaptArguments += @('-A', $assetRoot)
     }
+    $aaptArguments += @('-A', $readerAssets)
     # Private extras, such as a personal font, kept out of the repository (see .gitignore).
     $localAssetRoot = Join-Path $PSScriptRoot 'local/assets'
     if (-not $NoLocalAssets -and (Test-Path -LiteralPath $localAssetRoot -PathType Container)) {
@@ -152,26 +197,7 @@ try {
     Invoke-BuildTool $jar @('uf', $unsigned, '-C', $stage, 'classes.dex', '-C', $native, 'lib')
     Invoke-BuildTool $zipalign @('-f', '4', $unsigned, $aligned)
 
-    # Keep the signing key so subsequent builds can update this APK on the head unit.
-    if (-not (Test-Path -LiteralPath $testKey -PathType Leaf)) {
-        $newKey = Join-Path $stage 'new-test-key.jks'
-        Invoke-BuildTool $keytool @('-genkeypair', '-noprompt', '-keystore', $newKey, '-storetype', 'JKS',
-            '-alias', 'custom-dash-test', '-storepass', 'android', '-keypass', 'android',
-            '-dname', 'CN=Custom Dash Test', '-keyalg', 'RSA', '-keysize', '2048',
-            '-sigalg', 'SHA256withRSA', '-validity', '10000')
-        try {
-            [IO.File]::Move($newKey, $testKey)
-        } catch [IO.IOException] {
-            if (-not (Test-Path -LiteralPath $testKey -PathType Leaf)) {
-                throw
-            }
-        }
-    }
-
-    Invoke-BuildTool $java @('-jar', $signerJar, 'sign', '--ks', $testKey, '--ks-key-alias', 'custom-dash-test',
-        '--ks-pass', 'pass:android', '--key-pass', 'pass:android', '--min-sdk-version', '17',
-        '--v1-signing-enabled', 'true', '--v2-signing-enabled', 'false', '--v3-signing-enabled', 'false',
-        '--v4-signing-enabled', 'false', '--out', $signed, $aligned)
+    Invoke-BuildTool $java ($signArguments + @('--out', $signed, $aligned))
     Invoke-BuildTool $java @('-jar', $signerJar, 'verify', '--min-sdk-version', '17', $signed)
     Copy-Item -LiteralPath $signed -Destination $apk -Force
     Write-Output $apk

@@ -13,7 +13,6 @@ README-DEV.md
 # Safety nets, in case one of these ends up somewhere else
 *.apk
 !wireless/bin/helper.apk
-!range/bin/*.apk
 *.jks
 *.keystore
 SF-Pro*

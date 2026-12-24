@@ -56,7 +56,8 @@ public final class MainActivity extends Activity {
     private TextView albumText;
     private ToggleRow cardRow;
     private ToggleRow feedbackRow;
-    private TextView rangePosition;
+    private ToggleRow rangeRow;
+    private TextView rangeButton;
     private ToggleRow wirelessRow;
     private ToggleRow autoRow;
     private ToggleRow logsRow;
@@ -251,15 +252,14 @@ public final class MainActivity extends Activity {
         feedbackRow = ui.toggle("Track and volume changes", CardSettings.feedback(this));
         card.addView(feedbackRow.view);
         card.addView(ui.divider());
-        ToggleRow rangeRow = ui.toggle("Show vehicle range", CardSettings.showRange(this));
-        rangeRow.setHint("Show distance to empty on the cluster card.");
+        rangeRow = ui.toggle("Show vehicle range", CardSettings.showRange(this));
         rangeRow.setListener(checked -> {
             CardSettings.setShowRange(this, checked);
             settingsChanged();
         });
         card.addView(rangeRow.view);
-        rangePosition = ui.button("", false, tapped -> chooseRangePlacement());
-        card.addView(rangePosition, ui.spaced(ViewGroup.LayoutParams.MATCH_PARENT,
+        rangeButton = ui.button("", false, tapped -> confirmRangeReader());
+        card.addView(rangeButton, ui.spaced(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0, 4, 0, 4));
         card.addView(ui.divider());
         wirelessRow = ui.toggle("Wireless CarPlay", CardSettings.wireless(this));
@@ -281,15 +281,25 @@ public final class MainActivity extends Activity {
         return card;
     }
 
-    private void chooseRangePlacement() {
-        RangePlacement[] placements = RangePlacement.values();
-        String[] labels = new String[placements.length];
-        for (int i = 0; i < placements.length; i++) labels[i] = placements[i].label;
-        new AlertDialog.Builder(this).setTitle("Range position")
-                .setSingleChoiceItems(labels, CardSettings.rangePlacement(this).ordinal(), (dialog, which) -> {
-                    CardSettings.setRangePlacement(this, placements[which]);
-                    dialog.dismiss();
-                    settingsChanged();
+    /** Asks before the range reader is installed or uninstalled. */
+    private void confirmRangeReader() {
+        boolean installed = RangeInstaller.isInstalled(this);
+        new AlertDialog.Builder(this)
+                .setTitle(installed ? "Uninstall range reader?" : "Install range reader?")
+                .setMessage(installed
+                        ? "This removes the range reader from the head unit and turns vehicle range off."
+                        : "Honda only gives the range to system apps. To allow Dashi to read range, a small app will "
+                        + "be installed on the system partition to read range. If you ever need to uninstall Dashi, "
+                        + "uninstall the range reader in Dashi first.")
+                .setPositiveButton(installed ? "Uninstall" : "Install", (dialog, which) -> {
+                    if (installed) {
+                        CardSettings.setShowRange(this, false);
+                        settingsChanged();
+                        RangeInstaller.uninstall(this);
+                    } else {
+                        RangeInstaller.install(this);
+                    }
+                    refreshSettings();
                 })
                 .setNegativeButton("Cancel", null).show();
     }
@@ -399,11 +409,18 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshSettings() {
-        RangePlacement placement = CardSettings.rangePlacement(this);
-        boolean showRange = CardSettings.showRange(this);
-        rangePosition.setVisibility(showRange ? View.VISIBLE : View.GONE);
-        Ui.setTextIfChanged(rangePosition, "Range position · " + placement.label);
-        if (panel != null && demoPreview) panel.setRange(showRange ? "95 mi" : null, placement);
+        boolean rangeInstalled = RangeInstaller.isInstalled(this);
+        boolean rangeBusy = RangeInstaller.isBusy();
+        boolean showRange = rangeInstalled && CardSettings.showRange(this);
+        rangeRow.setEnabled(rangeInstalled && !rangeBusy);
+        rangeRow.setChecked(showRange);
+        String rangeStatus = RangeInstaller.status();
+        rangeRow.setHint((rangeInstalled ? "Show distance to empty on the cluster, left of the outside temperature."
+                : "Needs the range reader.") + (rangeStatus.isEmpty() ? "" : "\nStatus: " + rangeStatus));
+        Ui.setTextIfChanged(rangeButton, rangeBusy ? "Please wait…"
+                : rangeInstalled ? "Uninstall range reader" : "Install range reader");
+        Ui.enable(rangeButton, !rangeBusy && !Updater.isBusy());
+        if (panel != null && demoPreview) panel.setRange(showRange ? "95 mi" : null);
         boolean wireless = CardSettings.wireless(this);
         String state = StartupControl.wirelessState();
         boolean testing = WifiTest.isRunning(this);
@@ -427,7 +444,7 @@ public final class MainActivity extends Activity {
         Ui.setTextIfChanged(logsText, (CardSettings.diagnostics(this) ? "Status: Logging is on. "
                 : "Status: Logging is off. ") + LogRecorder.summary());
         // Installing closes the app, which would interrupt these.
-        Ui.enable(updateButton, !Updater.isBusy() && !testing && !StartupControl.wirelessBusy());
+        Ui.enable(updateButton, !Updater.isBusy() && !testing && !StartupControl.wirelessBusy() && !rangeBusy);
 
         boolean card = CardSettings.isEnabled(this);
         feedbackRow.setEnabled(card && StartupControl.hasFeedback());
@@ -539,7 +556,7 @@ public final class MainActivity extends Activity {
             if (demoCards == null) demoCards = DemoCards.create(this);
         }
         content.setData(demo ? demoSong() : song, demo ? demoNav() : null);
-        if (demo) content.setRange(CardSettings.showRange(this) ? "95 mi" : null, CardSettings.rangePlacement(this));
+        if (demo) content.setRange(CardSettings.showRange(this) && RangeInstaller.isInstalled(this) ? "95 mi" : null);
         candidate.setContentView(content);
         Window window = candidate.getWindow();
         window.setType(WindowManager.LayoutParams.TYPE_SYSTEM_ERROR);

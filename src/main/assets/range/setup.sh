@@ -2,7 +2,7 @@
 # Runs on the head unit as root. Puts the range reader in /system/app, or takes it out.
 #   setup.sh install <reader.apk> <md5>
 #   setup.sh uninstall
-# The old adb shell never reports failure, so the last line says what happened: "setup: ok" or "setup: failed".
+# The last line says what happened: "setup: ok" or "setup: failed".
 BB=${BB:-/system/xbin/busybox}
 APP=${APP:-/system/app/DashiRangeBridge.apk}
 wrote=
@@ -32,7 +32,7 @@ sum() { $BB md5sum "$1" 2>/dev/null | $BB cut -d' ' -f1; }
 [ -x "$BB" ] || { echo "busybox is missing."; echo "setup: failed"; exit 1; }
 case "$1" in
     install)
-        [ "$(sum "$2")" = "$3" ] || fail "The copy on the head unit is damaged."
+        [ "$(sum "$2")" = "$3" ] || fail "The copy of the reader is damaged."
         if [ "$(sum $APP)" = "$3" ]; then
             echo "The reader is already in place."
         else

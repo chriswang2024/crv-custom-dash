@@ -31,7 +31,6 @@ final class SplitCard {
     private static final float NAV_RIGHT = 344;
     private static final float NAV_WIDTH = NAV_RIGHT - NAV_LEFT;
     private static final float NAV_BOTTOM = PANEL_BOTTOM - 10;
-    private static final float NAV_BOTTOM_WITH_RANGE = 134;
     // With a distance: arrow and distance on top, street below.
     private static final float ICON_TOP = 46;
     private static final float ICON_SIZE = 58;
@@ -157,35 +156,17 @@ final class SplitCard {
         return showArt ? TEXT_LEFT_WITH_ART : MUSIC_LEFT;
     }
 
-    void draw(Canvas canvas, VolumeRow volume, SkipMotion skip, PlaybackProgress progress, ClusterRange range) {
+    void draw(Canvas canvas, VolumeRow volume, SkipMotion skip, PlaybackProgress progress) {
         if (nav == null) return;
         canvas.drawRoundRect(new RectF(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM), RADIUS, RADIUS,
                 background);
-        boolean footer = range.has(RangePlacement.BOTTOM_RIGHT);
-        boolean underDirections = range.has(RangePlacement.UNDER_DIRECTIONS);
-        // The bottom right range sits under the music, so only "Under directions" takes room from this column.
-        if (underDirections && (nav.lanes != null || nav.nextTurn != null)) {
-            // Fit the whole guidance column, including lanes and the next turn, above the range row.
-            canvas.save();
-            float scale = (NAV_BOTTOM_WITH_RANGE - PANEL_TOP) / (NAV_BOTTOM - PANEL_TOP);
-            canvas.scale(scale, scale, NAV_LEFT, PANEL_TOP);
-            drawNavigation(canvas, NAV_BOTTOM);
-            canvas.restore();
-        } else {
-            drawNavigation(canvas, underDirections ? NAV_BOTTOM_WITH_RANGE : NAV_BOTTOM);
-        }
-        canvas.save();
-        if (footer) canvas.translate(0, -20);
+        drawNavigation(canvas, NAV_BOTTOM);
         if (!skip.drawSong(canvas)) drawSong(canvas);
-        drawProgress(canvas, volume, skip, progress, range);
-        canvas.restore();
-        if (footer) range.drawFooter(canvas, MUSIC_RIGHT);
-        if (underDirections) range.drawUnderDirections(canvas, NAV_LEFT);
+        drawProgress(canvas, volume, skip, progress);
     }
 
     private void drawNavigation(Canvas canvas, float bottom) {
         int count = nav.lines.length;
-        boolean reserveRange = bottom == NAV_BOTTOM_WITH_RANGE;
         if (nav.nextTurn != null) {
             float scale = Math.min(0.82f, Math.min(NAV_WIDTH / nav.nextTurn.getWidth(),
                     32f / nav.nextTurn.getHeight()));
@@ -207,7 +188,7 @@ final class SplitCard {
             draw(canvas, nav.headline, NAV_LEFT, top, distance);
             drawLines(canvas, NAV_LEFT, top + nav.headline.getHeight() * distance + 6, bottom, false);
         } else if (nav.headline != null) {
-            boolean compact = reserveRange || count > 2 || (nav.nextTurn != null && count > 1);
+            boolean compact = count > 2 || (nav.nextTurn != null && count > 1);
             float iconTop = compact ? TALL_ICON_TOP : ICON_TOP;
             float iconSize = compact ? TALL_ICON_SIZE : ICON_SIZE;
             float streetTop = compact ? TALL_STREET_TOP : STREET_TOP;
@@ -287,19 +268,13 @@ final class SplitCard {
         if (!artist.isEmpty()) canvas.drawText(artist, left, baseline + size * DESCENT + ARTIST_DROP, artistPaint);
     }
 
-    private void drawProgress(Canvas canvas, VolumeRow volume, SkipMotion skip, PlaybackProgress progress,
-            ClusterRange range) {
-        float right = range.drawBesidePlayback(canvas, MUSIC_RIGHT, TIME_BASELINE);
+    private void drawProgress(Canvas canvas, VolumeRow volume, SkipMotion skip, PlaybackProgress progress) {
+        float right = MUSIC_RIGHT;
         int alpha = volume.draw(canvas, MUSIC_LEFT, right, (BAR_TOP + BAR_BOTTOM) / 2,
                 Math.min(34, (right - MUSIC_LEFT) / 4));
         if (alpha == 0) return;
         String position = progress.positionText();
         String duration = progress.durationText();
-        if (range.has(RangePlacement.BESIDE_PLAYBACK)) {
-            float room = (right - MUSIC_LEFT - 2 * TIME_GAP - 16) / 2;
-            position = ellipsize(position, timePaint, room);
-            duration = ellipsize(duration, timePaint, room);
-        }
         float durationWidth = timePaint.measureText(duration);
         float barLeft = MUSIC_LEFT + timePaint.measureText(position) + TIME_GAP;
         float barRight = right - durationWidth - TIME_GAP;

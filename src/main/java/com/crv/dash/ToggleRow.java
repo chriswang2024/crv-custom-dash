@@ -51,6 +51,11 @@ final class ToggleRow {
         hint.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
+    /** Shows a state without telling the listener. */
+    void setChecked(boolean checked) {
+        if (toggle.isChecked() != checked) toggle.setChecked(checked, false);
+    }
+
     void setEnabled(boolean enabled) {
         Ui.enable(view, enabled);
     }

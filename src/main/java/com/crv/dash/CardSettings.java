@@ -16,7 +16,6 @@ final class CardSettings {
     private static final String KEY_WIRELESS = "wireless_carplay";
     private static final String KEY_POPUPS = "dash_feedback";
     private static final String KEY_RANGE = "show_vehicle_range";
-    private static final String KEY_RANGE_POSITION = "vehicle_range_position";
     private static final String KEY_BUBBLES = "head_unit_bubbles";
     private static final String KEY_CLIMATE = "climate_screen";
     private static final String KEY_JAM_QR = "spotify_jam_qr";
@@ -65,20 +64,6 @@ final class CardSettings {
     static void setShowRange(Context context, boolean enabled) {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_RANGE, enabled).apply();
-    }
-
-    static RangePlacement rangePlacement(Context context) {
-        String key = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-                .getString(KEY_RANGE_POSITION, "");
-        for (RangePlacement placement : RangePlacement.values()) {
-            if (placement.name().equals(key)) return placement;
-        }
-        return RangePlacement.BOTTOM_RIGHT;
-    }
-
-    static void setRangePlacement(Context context, RangePlacement placement) {
-        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
-                .putString(KEY_RANGE_POSITION, placement.name()).apply();
     }
 
     /**

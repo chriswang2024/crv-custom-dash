@@ -1,20 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    The range reader, a second app that Dashi installs in /system/app on request. Only a system app is granted
+    Honda's VEHICLE_RW permission, which the distance to empty needs. build.ps1 packs it into Dashi and signs both
+    with the same key.
+-->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.crv.dash.rangebridge"
-    android:versionCode="1"
-    android:versionName="1.0">
+    android:versionCode="2"
+    android:versionName="2.0">
     <uses-sdk android:minSdkVersion="17" android:targetSdkVersion="17" />
     <uses-permission android:name="com.mitsubishielectric.ada.permission.VEHICLE_RW" />
-    <permission
-        android:name="com.crv.dash.permission.READ_VEHICLE_RANGE"
-        android:protectionLevel="signature" />
     <application android:label="Dashi Range Reader" android:allowBackup="false">
         <uses-library
             android:name="com.mitsubishielectric.ada.appservice.vehiclecoordination.lib"
             android:required="false" />
-        <service
-            android:name=".RangeBridgeService"
-            android:exported="true"
-            android:permission="com.crv.dash.permission.READ_VEHICLE_RANGE" />
+        <service android:name=".RangeBridgeService" android:exported="true" />
     </application>
 </manifest>

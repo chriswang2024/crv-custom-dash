@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.GET_TASKS" />
+    <!-- Only the range reader that the earlier computer script installed asks for this. -->
     <uses-permission android:name="com.crv.dash.permission.READ_VEHICLE_RANGE" />
 
     <application
