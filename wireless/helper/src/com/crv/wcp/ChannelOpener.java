@@ -15,6 +15,7 @@ final class ChannelOpener {
     static final long HUNG_MS = 20_000; // an absent phone held the media service for 92 s; never repeat that
     static final long QUIET_LIMIT_MS = 8_000;
     static final long QUIET_MS = 1_000;
+    private static final long CONNECTED_MS = 1_000;
     private static final long STEP_MS = 250;
 
     static final int AUDIO_OFF = 0;
@@ -34,16 +35,51 @@ final class ChannelOpener {
         void sleep(long ms) throws InterruptedException;
     }
 
-    private ChannelOpener() {
+    /** One per phone. A completed disconnect and permission to start CarPlay have different timing. */
+    static final class AudioLink {
+        private int previous = AUDIO_CHANGING;
+        private long since;
+        private boolean pending;
+
+        void observe(int state, long now) {
+            if (state != previous) {
+                previous = state;
+                since = now;
+            }
+            // Honda may reconnect in less than a second. Only a confirmed OFF sample
+            // completes the old request, even if the next link comes up before the quiet period ends.
+            if (state == AUDIO_OFF) pending = false;
+        }
+
+        boolean requestDrop(long now) {
+            if (pending || previous != AUDIO_ON || now - since < CONNECTED_MS) return false;
+            pending = true;
+            return true;
+        }
+
+        boolean quietFor(long now, long duration) {
+            return previous == AUDIO_OFF && now - since >= duration;
+        }
+    }
+
+    private final Car car;
+    private final AudioLink link = new AudioLink();
+
+    private ChannelOpener(Car car) {
+        this.car = car;
     }
 
     /** True once the receiver has attached the phone, whoever opened the channel. */
     static boolean open(Car car) throws InterruptedException {
+        return new ChannelOpener(car).open();
+    }
+
+    private boolean open() throws InterruptedException {
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
-            if (attempt > 1) waitForAttach(car, RETRY_MS);
+            if (attempt > 1) waitForAttach(RETRY_MS);
             if (car.attached()) break;
             String blocker = car.blocker();
-            if (blocker == null && !quiet(car)) blocker = "Bluetooth audio would not stay off";
+            if (blocker == null && !quiet()) blocker = "Bluetooth audio would not stay off";
             // The wait for Bluetooth audio can be long enough for Honda to have opened the channel.
             if (car.attached()) break;
             if (blocker != null) {
@@ -54,7 +90,7 @@ final class ChannelOpener {
             int result = car.connect();
             long took = car.now() - asked;
             car.note("request " + attempt + " result " + result + " in " + took + " ms");
-            if (result == 0 && waitForAttach(car, ATTACH_WAIT_MS)) break;
+            if (result == 0 && waitForAttach(ATTACH_WAIT_MS)) break;
             if (took >= HUNG_MS && !car.attached()) {
                 car.note("request hung, not asking again");
                 return false;
@@ -65,7 +101,7 @@ final class ChannelOpener {
         return attached;
     }
 
-    private static boolean waitForAttach(Car car, long limit) throws InterruptedException {
+    private boolean waitForAttach(long limit) throws InterruptedException {
         long deadline = car.now() + limit;
         while (!car.attached() && car.now() < deadline) car.sleep(STEP_MS);
         return car.attached();
@@ -75,23 +111,17 @@ final class ChannelOpener {
      * The iPhone can bring ordinary Bluetooth audio back after it was dropped. Dropping it again is only safe before
      * there is a session, which is why this stops at the first sign of one.
      */
-    private static boolean quiet(Car car) throws InterruptedException {
-        if (car.audio() == AUDIO_OFF) return true;
+    private boolean quiet() throws InterruptedException {
+        if (!link.pending && car.audio() == AUDIO_OFF) return true;
         long deadline = car.now() + QUIET_LIMIT_MS;
-        long since = -1;
-        boolean dropped = false;
         while (car.now() < deadline && !car.attached()) {
             int audio = car.audio();
-            if (audio == AUDIO_OFF) {
-                if (since < 0) since = car.now();
-                if (car.now() - since >= QUIET_MS) return true;
-            } else {
-                since = -1;
-                if (audio == AUDIO_ON && !dropped) {
-                    car.note("Bluetooth audio came back, dropping it");
-                    car.dropAudio();
-                    dropped = true;
-                }
+            long now = car.now();
+            link.observe(audio, now);
+            if (link.quietFor(now, QUIET_MS)) return true;
+            if (!car.attached() && link.requestDrop(now)) {
+                car.note("Bluetooth audio came back, dropping it");
+                car.dropAudio();
             }
             car.sleep(STEP_MS);
         }

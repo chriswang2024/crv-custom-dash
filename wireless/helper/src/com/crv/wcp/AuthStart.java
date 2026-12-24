@@ -287,8 +287,8 @@ public class AuthStart extends Service {
     /** On ignition, wait for pairing to settle before the receiver or Wi-Fi is touched. */
     private void prepare(String session, boolean staged) {
         BluetoothDevice candidate = null;
-        long quietSince = 0;
-        boolean requested = false;
+        ChannelOpener.AudioLink link = new ChannelOpener.AudioLink();
+        boolean hadAudio = false;
         deleteFile(EVENTS);
         try {
             long deadline = SystemClock.elapsedRealtime() + 40_000;
@@ -297,12 +297,12 @@ public class AuthStart extends Service {
                 BluetoothProfile hfp = headset;
                 BluetoothA2dp a2dp = audio;
                 if (hfp == null || a2dp == null) {
-                    quietSince = 0;
+                    link.observe(ChannelOpener.AUDIO_CHANGING, SystemClock.elapsedRealtime());
                     continue;
                 }
                 List<BluetoothDevice> connected = hfp.getConnectedDevices();
                 if (connected.size() != 1) {
-                    quietSince = 0;
+                    link.observe(ChannelOpener.AUDIO_CHANGING, SystemClock.elapsedRealtime());
                     continue;
                 }
                 BluetoothDevice phone = connected.get(0);
@@ -316,25 +316,21 @@ public class AuthStart extends Service {
                 }
                 candidate = phone;
                 List<BluetoothDevice> playing = a2dp.getConnectedDevices();
-                if (!playing.isEmpty()) {
-                    if (playing.size() != 1 || !playing.contains(phone)) {
-                        note("not ready, another device has Bluetooth audio");
-                        return;
-                    }
-                    if (!requested) disconnectAudio(Collections.singletonList(phone));
-                    requested = true;
-                    quietSince = 0;
-                    continue;
+                if (!playing.isEmpty() && (playing.size() != 1 || !playing.contains(phone))) {
+                    note("not ready, another device has Bluetooth audio");
+                    return;
                 }
-                if (a2dp.getConnectionState(phone) != BluetoothProfile.STATE_DISCONNECTED) {
-                    quietSince = 0;
-                    continue;
-                }
-                // Require consecutive disconnected samples. A phone without a prior
-                // audio link gets extra time, then openChannel rechecks before use.
+                // The profile list and the individual state can disagree during a transition.
+                int state = audioState(phone);
+                if (playing.isEmpty() != (state == ChannelOpener.AUDIO_OFF)) state = ChannelOpener.AUDIO_CHANGING;
                 long now = SystemClock.elapsedRealtime();
-                if (quietSince == 0) quietSince = now;
-                if (now - quietSince < (requested ? 1000 : 1500)) continue;
+                link.observe(state, now);
+                if (!attached && link.requestDrop(now)) {
+                    if (hadAudio) note("Bluetooth audio reconnected during preparation, dropping it again");
+                    disconnectAudio(Collections.singletonList(phone));
+                    hadAudio = true;
+                }
+                if (!link.quietFor(now, hadAudio ? ChannelOpener.QUIET_MS : 1500)) continue;
                 present = Collections.singletonList(phone);
                 preparedTicket = session;
                 if (staged) {
@@ -373,23 +369,18 @@ public class AuthStart extends Service {
         }
     }
 
-    /** Notes when Bluetooth audio comes or goes. Sound can leave CarPlay for it while the screen stays up. */
+    /**
+     * Only observe here. ChannelOpener handles returning audio so the two threads cannot both disconnect it.
+     * Keep watching after attach because sound can leave CarPlay while the screen stays up.
+     */
     private void watchAudio(BluetoothDevice phone) throws InterruptedException {
         int last = ChannelOpener.AUDIO_OFF;
-        int early = 0;
         long deadline = SystemClock.elapsedRealtime() + AUDIO_WATCH_MS;
         while (SystemClock.elapsedRealtime() < deadline) {
             int now = audioState(phone);
             if (now != last && now != ChannelOpener.AUDIO_CHANGING) {
                 note(now == ChannelOpener.AUDIO_ON ? "Bluetooth audio connected" : "Bluetooth audio disconnected");
                 last = now;
-                // After a wake the iPhone brings audio back while the receiver is still starting. Dropping it now
-                // saves the wait at the channel request, which took 5 s on December 18. Never once there is a
-                // session or a request in progress: the request drops it again itself if it must.
-                if (now == ChannelOpener.AUDIO_ON && !attached && channel == null && early < 2) {
-                    early++;
-                    disconnectAudio(Collections.singletonList(phone));
-                }
             }
             Thread.sleep(500);
         }
