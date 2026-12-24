@@ -17,6 +17,8 @@ CONF=/data/misc/wifi/crv_hostapd.conf
 LIB=/system/vendor/lib/libmedia_core_service_jni.so
 MEDIA=com.mitsubishielectric.ada.framework.mcservice
 MODULES=/system/lib/modules/compat
+PASSENGER_USB=/sys/devices/platform/tegra-ehci.1
+USB_HUB_DRIVER=/sys/bus/usb/drivers/hub
 BOOT=$(cat /proc/sys/kernel/random/boot_id)
 umask 077
 cd "$D" || exit 1
@@ -57,14 +59,57 @@ checked_files() {
         hash libwcp.so c16bfda052ac3969cb823ae1f6f4bc1a &&
         hash libmedia_core_service_jni.so 39c7a4ba84575332fe4aec5b591fdf61
 }
-# /sys/class/net/usb0 exists even when unplugged. Look for an Apple
-# device on USB or an existing wired session, including during enumeration.
-cable() {
-    for usb in /sys/bus/usb/devices/*/idVendor; do
-        [ -r "$usb" ] || continue
-        read -r vendor < "$usb"
-        case "$vendor" in 05ac|05AC) return 0;; esac
+passenger_hub() {
+    local bus hub
+    for bus in "$PASSENGER_USB"/usb*; do
+        hub="$bus/${bus##*/usb}-0:1.0"
+        [ -d "$hub" ] || continue
+        echo "$hub"
+        return 0
     done
+    return 1
+}
+passenger_charge_only() {
+    local hub
+    hub=$(passenger_hub) || return 1
+    [ -L "$hub/driver" ] || return 1
+    # Leave the host controller and its power supply up. With the root hub
+    # driver detached, Honda's receiver never sees a passenger USB attach.
+    record passenger_usb yes || return 1
+    echo "${hub##*/}" > "$USB_HUB_DRIVER/unbind" || return 1
+    [ ! -L "$hub/driver" ] || return 1
+    trace "passenger USB set to charge only"
+}
+restore_passenger_usb() {
+    local hub
+    [ -f "$R/passenger_usb" ] || return 0
+    # Honda can remove the controller at key-off. Its newly enumerated hub
+    # binds to the driver automatically on wake.
+    hub=$(passenger_hub) || return 0
+    [ ! -L "$hub/driver" ] || return 0
+    echo "${hub##*/}" > "$USB_HUB_DRIVER/bind" || return 1
+    [ -L "$hub/driver" ] || return 1
+    trace "passenger USB data restored"
+}
+cable() {
+    local bus port id_vendor
+    # The driver-side CarPlay port uses tegra-ehci.0 in host mode. The
+    # passenger port is on a different controller. Match the physical path
+    # so an Apple device on the passenger port does not claim wired priority.
+    for bus in /sys/devices/platform/tegra-ehci.0/usb*; do
+        [ -d "$bus" ] || continue
+        port="/sys/bus/usb/devices/${bus##*/usb}-1"
+        for id_vendor in "$port/idVendor" "$port".*/idVendor; do
+            [ -r "$id_vendor" ] || continue
+            case "$($BB cat "$id_vendor" 2>/dev/null)" in 05ac|05AC) return 0;; esac
+        done
+    done
+    # The driver port switches to gadget mode for CarPlay. Its host entry
+    # can disappear between polls, so check for a live USB network link
+    # before CarPlay opens its wired socket. usb0 exists even when unplugged.
+    if [ "$($BB cat /sys/class/net/usb0/carrier 2>/dev/null)" = 1 ]; then
+        return 0
+    fi
     $BB awk '$2 ~ /:1B58$/ && $2 !~ /^012BA8C0:/ && $4=="01" {found=1}
         END {exit !found}' /proc/net/tcp /proc/net/tcp6 2>/dev/null
 }
@@ -267,15 +312,21 @@ restore() {
                 # Test 11 deadlocked mcservice when only jmcs was stopped.
                 $BB timeout -t 20 /system/bin/sh "$D/revert.sh" || trace "revert did not confirm, checking again"
                 # Test 13 left a stale CarPlay icon and a frozen activity.
-                helper --ez stop true
-                sleep 3
-                if $BB timeout -t 4 dumpsys window windows | $BB grep -i 'mCurrentFocus=.*carplay' >/dev/null; then
-                    $BB timeout -t 5 /system/bin/sh /system/bin/am start -a android.intent.action.MAIN -c android.intent.category.HOME
+                # During a USB handoff the factory receiver can already have
+                # opened the wired screen, so leave the CarPlay UI alone.
+                if [ "$reason" != "USB present" ] && ! cable; then
+                    helper --ez stop true
+                    sleep 3
+                    if ! cable && $BB timeout -t 4 dumpsys window windows |
+                            $BB grep -i 'mCurrentFocus=.*carplay' >/dev/null; then
+                        $BB timeout -t 5 /system/bin/sh /system/bin/am start -a android.intent.action.MAIN -c android.intent.category.HOME
+                    fi
                 fi
             fi
         fi
         if [ -f "$R/helper" ]; then stop_helper; fi
         if [ -f "$R/applied" ] && ! wait_factory; then ok=no; trace "$why"; fi
+        restore_passenger_usb || { ok=no; trace "passenger USB data could not be restored"; }
     fi
     if [ -f "$R/wifi" ]; then
         $BB rm -f "$CONF" "$D/wcp.conf"
@@ -287,7 +338,8 @@ restore() {
         publish failed "factory restoration needs inspection"
         return 1
     fi
-    $BB rm -f "$R/ap" "$R/dhcp" "$R/modules" "$R/logger" "$R/wifi" "$R/helper" "$R/live" "$R/applied" "$R/boot"
+    $BB rm -f "$R/ap" "$R/dhcp" "$R/modules" "$R/logger" "$R/wifi" "$R/helper" "$R/live" "$R/applied" \
+        "$R/passenger_usb" "$R/boot"
     publish wired "$reason"
 }
 finish() {
@@ -369,6 +421,7 @@ run() {
     check
     record owner "$ticket" || exit 1
     $BB setsid /system/bin/sh "$SELF" watch "$ticket" "$$" 9>&- </dev/null >/dev/null 2>&1 &
+    passenger_charge_only || { reason="could not set passenger USB to charge only"; exit 1; }
     record helper yes || exit 1
     if $BB pidof com.crv.wcp >/dev/null; then stop_helper || exit 1; fi
     $BB rm -f "$CHANNEL"

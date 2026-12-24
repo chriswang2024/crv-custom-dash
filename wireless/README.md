@@ -46,7 +46,9 @@ fragile. Read [what to expect](#what-to-expect) and [the risks](#risks) before y
 3. After about half a minute the CarPlay screen appears and the sound plays through the car. From then on Dashi
    starts it again at every ignition-on while the switch stays on.
 
-Plugging an iPhone into USB always wins: the receiver stays wired and Wireless CarPlay steps aside.
+Plugging an iPhone into the driver-side CarPlay USB port gives wired CarPlay priority. If the wired screen does not
+open after the handoff, unplug and reconnect the driver-side cable. The passenger port is charge-only while Wireless
+CarPlay runs. Its USB data connection returns when Wireless CarPlay stops.
 
 ## What to expect
 
@@ -68,7 +70,6 @@ Measured on the tested car, from the moment Dashi starts it:
   opened CarPlay. The cause is not known.
 - **Wi-Fi ADB disconnects** when it starts, because the head unit's single Wi-Fi radio becomes the access point.
   Use ADB before you switch it on, or after you switch it off. Dashi's own self-updates also wait.
-- **Passenger USB Port:** Plugging a device into the passenger side USB port may cause Wireless CarPlay to disconnect (I found this problem recently and will try to investigate and attempt a fix).
 - Calls: it will not start while a call is active or a second phone is on hands-free.
 
 ## Risks
