@@ -7,6 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -97,6 +98,8 @@ final class ClusterView extends View {
     private final Paint progressPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private String firstLine = "";
     private String secondLine = "";
+    private float titleBaseline;
+    private float titlePitch;
     private String artist = "";
     private String album = "";
     private Bitmap artwork;
@@ -217,12 +220,13 @@ final class ClusterView extends View {
         // Only a new title counts as a new song. The artist and album may follow it a moment later.
         boolean newSong = song != null && shownSong != null && !TextUtils.equals(song.title, shownSong.title);
         boolean changed = !sameSong(song, shownSong);
+        boolean songTransition = newSong || (song == null) != (shownSong == null);
         boolean hasArtwork = song != null && song.artwork != null && !song.artwork.isRecycled();
         boolean artWaitOver = !changed && artWaitEnds != 0 && (hasArtwork || now >= artWaitEnds);
         boolean switched = (navigation != null) != (nav != null);
         // The two layouts put the song in different rectangles. An old slide would cover the directions.
         if (switched) skip.cancelSlide();
-        boolean animate = started && (changed || artWaitOver) && !switched
+        boolean animate = started && (songTransition || artWaitOver) && !switched
                 && skip.captureBefore(nav != null ? SplitCard.SONG_AREA : SONG_AREA, this::drawSong);
         if (changed) artWaitEnds = song != null && showArt && !hasArtwork ? now + ART_WAIT_MS : 0;
         else if (artWaitOver) artWaitEnds = 0;
@@ -298,6 +302,39 @@ final class ClusterView extends View {
         }
         artist = truncate(song == null ? "" : clean(song.artist), artistPaint, textWidth);
         album = truncate(song == null ? "" : clean(song.album), albumPaint, textWidth);
+        fitTitleHeight();
+    }
+
+    private float artistBaseline() {
+        return album.isEmpty() ? LAST_BASELINE : LAST_BASELINE - LINE_STEP;
+    }
+
+    /** Keep the title's glyphs between the top of the cover and the line below. */
+    private void fitTitleHeight() {
+        float below = PROGRESS_TOP;
+        if (!artist.isEmpty()) {
+            below = artistBaseline() - artistPaint.getTextSize() * CAP_HEIGHT;
+        } else if (!album.isEmpty()) {
+            below = LAST_BASELINE - albumPaint.getTextSize() * CAP_HEIGHT;
+        }
+        Rect bounds = new Rect();
+        for (float size = titlePaint.getTextSize(); size >= 1; size--) {
+            titlePaint.setTextSize(size);
+            titlePitch = secondLine.isEmpty() ? 0 : size * TITLE_PITCH;
+            titlePaint.getTextBounds(firstLine, 0, firstLine.length(), bounds);
+            float top = bounds.top - titlePitch;
+            float bottom = bounds.bottom - titlePitch;
+            if (!secondLine.isEmpty()) {
+                titlePaint.getTextBounds(secondLine, 0, secondLine.length(), bounds);
+                top = Math.min(top, bounds.top);
+                bottom = Math.max(bottom, bounds.bottom);
+            }
+            float minBaseline = ART_TOP - top;
+            float maxBaseline = below - TITLE_CLEARANCE - Math.max(size * DESCENT, bottom);
+            float centered = (ART_TOP + below + size * CAP_HEIGHT + titlePitch) / 2;
+            titleBaseline = Math.min(maxBaseline, Math.max(minBaseline, centered));
+            if (minBaseline <= maxBaseline) return;
+        }
     }
 
     /** The largest size at which the title fits on one line, or TITLE_MIN, where it may take two. */
@@ -372,24 +409,9 @@ final class ClusterView extends View {
         }
         float textCenter = hasArt ? TEXT_CENTER_WITH_ART : CENTER_X;
         // A missing artist or album lets the lines above move down, so there is no hole above the progress bar.
-        float baseline = LAST_BASELINE;
-        // The top of whatever ends up directly under the title.
-        float below = PROGRESS_TOP;
-        if (!album.isEmpty()) {
-            canvas.drawText(album, textCenter, baseline, albumPaint);
-            below = baseline - albumPaint.getTextSize() * CAP_HEIGHT;
-            baseline -= LINE_STEP;
-        }
-        if (!artist.isEmpty()) {
-            canvas.drawText(artist, textCenter, baseline, artistPaint);
-            below = baseline - artistPaint.getTextSize() * CAP_HEIGHT;
-        }
-        // Center the title between the card's top and that line, without letting it crowd the line.
-        float size = titlePaint.getTextSize();
-        float pitch = secondLine.isEmpty() ? 0 : size * TITLE_PITCH;
-        float titleBaseline = Math.min((PANEL_TOP + below + size * CAP_HEIGHT + pitch) / 2,
-                below - size * DESCENT - TITLE_CLEARANCE);
-        canvas.drawText(firstLine, textCenter, titleBaseline - pitch, titlePaint);
+        if (!album.isEmpty()) canvas.drawText(album, textCenter, LAST_BASELINE, albumPaint);
+        if (!artist.isEmpty()) canvas.drawText(artist, textCenter, artistBaseline(), artistPaint);
+        canvas.drawText(firstLine, textCenter, titleBaseline - titlePitch, titlePaint);
         if (!secondLine.isEmpty()) canvas.drawText(secondLine, textCenter, titleBaseline, titlePaint);
     }
 

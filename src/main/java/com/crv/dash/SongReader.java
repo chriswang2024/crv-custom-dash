@@ -93,9 +93,12 @@ final class SongReader {
         if (service == null) return null;
         try {
             Song song = service.readSong();
+            if (song == null) service.metadata.clearPending();
             return audio == service ? song : null;
         } catch (NoSuchMethodException | IllegalAccessException | InvocationTargetException |
                 RuntimeException | LinkageError error) {
+            service.metadata.reset();
+            service.lastSong = null;
             if (!service.readFailureLogged) {
                 service.readFailureLogged = true;
                 Log.w(TAG, "Could not read factory audio metadata", error);
@@ -160,9 +163,9 @@ final class SongReader {
         private final Method displayData;
         private final Method dataPayload;
         private final Method artwork;
+        private final TrackMetadata metadata = new TrackMetadata();
         private boolean readFailureLogged;
-        private String artTrack;
-        private int artSource = -1;
+        private Song lastSong;
         private long trackChangedAt;
         private long nextArtworkAttempt;
         private Bitmap currentArtwork;
@@ -224,11 +227,11 @@ final class SongReader {
                     durationSeconds = -1;
                 }
             }
-            String key = title + "\n" + artist + "\n" + album;
             long now = SystemClock.elapsedRealtime();
-            if (source != artSource || !key.equals(artTrack)) {
-                artSource = source;
-                artTrack = key;
+            TrackMetadata.Update update = metadata.update(activeSource, title, artist, album, source == CARPLAY, now);
+            // Keep the previous artwork and progress together with the previous title and album.
+            if (update == TrackMetadata.Update.PENDING) return lastSong;
+            if (update == TrackMetadata.Update.CHANGED) {
                 currentArtwork = null;
                 trackChangedAt = now;
                 // The artwork can arrive after the track change: over wireless CarPlay, 2 to 4 s later. The
@@ -256,9 +259,14 @@ final class SongReader {
                     Log.w(TAG, "Factory artwork unavailable");
                 }
             }
-            if ((Integer) currentSource.invoke(remote) != activeSource) return null;
-            return new Song(title, artist, album, currentArtwork, positionSeconds, durationSeconds,
+            if ((Integer) currentSource.invoke(remote) != activeSource) {
+                metadata.reset();
+                lastSong = null;
+                return null;
+            }
+            lastSong = new Song(title, artist, album, currentArtwork, positionSeconds, durationSeconds,
                     source == CARPLAY);
+            return lastSong;
         }
 
         private int numberField(Object payload, String method) {
