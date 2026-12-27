@@ -13,7 +13,6 @@ import android.graphics.PixelFormat;
 import android.graphics.Shader;
 import android.graphics.drawable.ColorDrawable;
 import android.content.Intent;
-import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -44,6 +43,7 @@ public final class MainActivity extends Activity {
     private HandlerThread readerThread;
     private Handler reader;
     private SongReader songs;
+    private VehicleProfile vehicle;
     private NavCard[] demoCards;
     private Ui ui;
     private ScrollView home;
@@ -89,6 +89,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         open = this;
         songs = new SongReader(this);
+        vehicle = new VehicleProfile();
         readerThread = new HandlerThread("cluster-data");
         readerThread.start();
         reader = new Handler(readerThread.getLooper());
@@ -253,6 +254,15 @@ public final class MainActivity extends Activity {
         feedbackRow = ui.toggle("Track and volume changes", CardSettings.feedback(this));
         card.addView(feedbackRow.view);
         card.addView(ui.divider());
+        ToggleRow compact = ui.toggle("Compact cluster layout", CardSettings.compactCluster(this, vehicle));
+        compact.setHint("Makes the music and navigation card smaller and moves it left.");
+        compact.setListener(checked -> {
+            CardSettings.setCompactCluster(this, checked);
+            if (panel != null) panel.setCompact(checked);
+            settingsChanged();
+        });
+        card.addView(compact.view);
+        card.addView(ui.divider());
         rangeRow = ui.toggle("Show vehicle range", CardSettings.showRange(this));
         rangeRow.setListener(checked -> {
             CardSettings.setShowRange(this, checked);
@@ -407,6 +417,17 @@ public final class MainActivity extends Activity {
         logsText = ui.text("", 14, Ui.MUTED);
         logsText.setPadding(0, ui.dp(6), 0, 0);
         card.addView(logsText);
+        card.addView(ui.text("Honda model · " + vehicle.model + "\nCluster · "
+                + VehicleProfile.dimensions(VehicleProfile.cluster(this)), 14, Ui.MUTED));
+        TextView diagnosticTool = ui.button("Diagnostic Tool", true, v ->
+                CivicDiagnosticDialog.show(this, ui, vehicle, () -> {
+                    closePreview("");
+                    String error = showPreview(true);
+                    if (error == null) panel.showCalibration();
+                    return error;
+                }));
+        card.addView(diagnosticTool, ui.spaced(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0, 12, 0, 0));
         clearLogsButton = ui.button("Clear logs", false, v -> {
             LogService.clear();
             refreshSettings();
@@ -562,13 +583,13 @@ public final class MainActivity extends Activity {
 
     /** Shows the preview on the cluster. Returns what went wrong, or null. */
     private String showPreview(boolean demo) {
-        DisplayManager displays = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
-        Display display = displays.getDisplay(1);
-        if (display == null || !display.isValid()) return "The cluster display is unavailable.";
+        Display display = VehicleProfile.cluster(this);
+        if (display == null) return "The cluster display is unavailable.";
 
         Presentation candidate = new Presentation(this, display);
         candidate.requestWindowFeature(Window.FEATURE_NO_TITLE);
         ClusterView content = new ClusterView(candidate.getContext());
+        content.setCompact(CardSettings.compactCluster(this, vehicle));
         demoPreview = demo;
         if (demo) {
             demoStartedAt = SystemClock.elapsedRealtime();

@@ -119,6 +119,10 @@ final class ClusterView extends View {
     // When to stop keeping the artwork's place, or 0 when it is not being kept.
     private long artWaitEnds;
     private NavCard navigation;
+    private boolean compact;
+    private final Paint calibration = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private boolean showCalibration;
+    private ClusterViewport viewport = new ClusterViewport(0, 0, false);
 
     ClusterView(Context context) {
         super(context);
@@ -150,6 +154,27 @@ final class ClusterView extends View {
 
     void setRange(String reading) {
         if (range.set(reading)) invalidate();
+    }
+
+    void setCompact(boolean compact) {
+        if (this.compact == compact) return;
+        this.compact = compact;
+        viewport = new ClusterViewport(getWidth(), getHeight(), compact);
+        invalidate();
+    }
+
+    void showCalibration() {
+        showCalibration = true;
+        calibration.setColor(0xff81d4fa);
+        calibration.setTextSize(15);
+        calibration.setTextAlign(Paint.Align.CENTER);
+        invalidate();
+    }
+
+    @Override
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        viewport = new ClusterViewport(width, height, compact);
     }
 
     void showVolume(int value) {
@@ -372,18 +397,33 @@ final class ClusterView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         canvas.save();
-        canvas.scale(getWidth() / 800f, getHeight() / 480f);
+        canvas.scale(viewport.xScale, viewport.yScale);
         canvas.drawRect(PAGE_COVER, background);
         range.draw(canvas);
+        canvas.restore();
+        canvas.save();
+        canvas.translate(viewport.cardX, viewport.cardY);
+        canvas.scale(viewport.cardScale, viewport.cardScale);
         canvas.translate(0, CARD_DROP);
         if (navigation != null) {
             splitCard.draw(canvas, volume, skip, progress);
-            canvas.restore();
-            return;
+        } else {
+            canvas.drawRoundRect(new RectF(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM), 22, 22, background);
+            if (!skip.drawSong(canvas)) drawSong(canvas);
+            drawProgress(canvas);
         }
-        canvas.drawRoundRect(new RectF(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM), 22, 22, background);
-        if (!skip.drawSong(canvas)) drawSong(canvas);
-        drawProgress(canvas);
+        canvas.restore();
+        if (showCalibration) drawCalibration(canvas);
+    }
+
+    private void drawCalibration(Canvas canvas) {
+        canvas.save();
+        canvas.scale(viewport.xScale, viewport.yScale);
+        for (int x = 125; x < PAGE_COVER.right; x += 50) {
+            String label = String.valueOf(x);
+            canvas.drawText(label, x, 29, calibration);
+            canvas.drawText(label, x, 223, calibration);
+        }
         canvas.restore();
     }
 

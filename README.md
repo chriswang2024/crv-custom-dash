@@ -135,6 +135,18 @@ Honda only gives the range to system apps, so the reader is a small one that Das
 
 Dashi keeps a rolling log of up to 20 MB in `/sdcard/crv-dash/logs` on the head unit, so that a problem such as a failed wireless connection can be looked into after it happens. It records timings and states from the CarPlay, Bluetooth and Wi-Fi software, not the audio or your music. Bluetooth addresses, phone names and Wi-Fi names are masked as they are written, and lines that could hold a password or a song title are dropped. Nothing leaves the head unit unless you copy the files off and send them. Look through them before you post them. Turn **Keep diagnostic logs** off in Dashi to stop recording, or tap **Clear logs** to delete them.
 
+### Civic Diagnostic Tool
+
+On `civic-alpha`, park and open **Diagnostics → Diagnostic Tool**. Dashi walks you through a cluster photo, driver and passenger temperature changes, fan speed, the factory climate screen, and media playback, pause and track changes. Skip any step your trim does not support. If a step takes you to Honda’s climate screen or CarPlay, reopen Dashi and tap **Diagnostic Tool** again to continue.
+
+The report records the Honda model code, display sizes, the factory screens used, climate broadcast fields and media timing. Dashi saves it locally and gives you a **Copy report** button. You can also copy the file over ADB.
+
+```sh
+adb pull /sdcard/crv-dash/diagnostics/civic-report.txt
+```
+
+Send the report and a photo of the entire cluster. Under **Cluster**, try **Compact cluster layout** if the card clips near the gauge. The numbered marks in the diagnostic demo help identify where the physical gauge trims the Android output.
+
 ## Updates
 
 Each push to `beta` that changes the app builds a new [release](https://github.com/chriswang2024/crv-custom-dash/releases). The `civic-alpha` branch publishes experimental Civic builds as prereleases. Connect the head unit to Wi-Fi and tap **Update now** to install the latest build on your current channel. Use **Switch to civic-alpha** or **Switch to beta** in **Updates** to install the other channel and keep your settings. This needs root access.

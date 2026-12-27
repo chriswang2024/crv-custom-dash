@@ -16,6 +16,7 @@ final class CardSettings {
     private static final String KEY_WIRELESS = "wireless_carplay";
     private static final String KEY_POPUPS = "dash_feedback";
     private static final String KEY_RANGE = "show_vehicle_range";
+    private static final String KEY_COMPACT_CLUSTER = "compact_cluster";
     private static final String KEY_BUBBLES = "head_unit_bubbles";
     private static final String KEY_CLIMATE = "climate_screen";
     private static final String KEY_JAM_QR = "spotify_jam_qr";
@@ -64,6 +65,16 @@ final class CardSettings {
     static void setShowRange(Context context, boolean enabled) {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_RANGE, enabled).apply();
+    }
+
+    static boolean compactCluster(Context context, VehicleProfile vehicle) {
+        return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(KEY_COMPACT_CLUSTER,
+                !vehicle.knownCrv() && UpdateChannel.installed(Updater.installedName(context)) == UpdateChannel.CIVIC_ALPHA);
+    }
+
+    static void setCompactCluster(Context context, boolean enabled) {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_COMPACT_CLUSTER, enabled).apply();
     }
 
     /**

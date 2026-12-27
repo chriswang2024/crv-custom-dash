@@ -87,6 +87,17 @@ final class SongReader {
         return audio != null;
     }
 
+    /** Samples the factory timing interface without asking it for titles, artists or artwork. */
+    String timingDiagnostic() {
+        AudioService service = audio;
+        if (service == null) return "factory audio service disconnected";
+        try {
+            return service.timingDiagnostic();
+        } catch (IllegalAccessException | InvocationTargetException | RuntimeException | LinkageError error) {
+            return "factory audio read failed " + error.getClass().getSimpleName();
+        }
+    }
+
     /** Poll from one background thread. Returns null when playback metadata is unavailable. */
     Song read() {
         AudioService service = audio;
@@ -211,13 +222,11 @@ final class SongReader {
             int positionSeconds = -1;
             int durationSeconds = -1;
             if (source == CARPLAY || source == ANDROID_AUTO || source == IPOD) {
-                String durationMethod = source == ANDROID_AUTO
-                        ? "getTotalPlayTime" : "getTotalPlaytime";
-                int duration = numberField(payload, durationMethod);
+                int duration = numberField(payload, durationMethod(source));
                 int position = numberField(payload, "getCurrentPlayTime");
                 // The factory iPod and CarPlay metadata uses milliseconds.
                 // Android Auto's metadata uses seconds.
-                int unitsPerSecond = source == ANDROID_AUTO ? 1 : 1000;
+                int unitsPerSecond = unitsPerSecond(source);
                 if (duration > 0 && position >= 0 && position <= duration) {
                     durationSeconds = duration / unitsPerSecond;
                     positionSeconds = position / unitsPerSecond;
@@ -267,6 +276,51 @@ final class SongReader {
             lastSong = new Song(title, artist, album, currentArtwork, positionSeconds, durationSeconds,
                     source == CARPLAY);
             return lastSong;
+        }
+
+        private String timingDiagnostic() throws IllegalAccessException, InvocationTargetException {
+            int active = (Integer) currentSource.invoke(remote);
+            int source = titleSource(active);
+            String line = "active=" + active + " source=" + source;
+            if (source < 0) return line;
+            int status = (Integer) playStatus.invoke(remote, source);
+            line += " playStatus=" + status;
+            Object display = displayData.invoke(remote, source);
+            Object payload = display == null ? null : dataPayload.invoke(display);
+            if (payload == null) return line + " payload=none";
+            String duration = durationMethod(source);
+            StringBuilder getters = new StringBuilder();
+            for (Method method : payload.getClass().getMethods()) {
+                String name = method.getName();
+                if (method.getParameterTypes().length == 0 && name.startsWith("get")
+                        && name.matches(".*(Time|time|Duration|Position|Elapsed).*") && getters.length() < 200) {
+                    if (getters.length() > 0) getters.append(',');
+                    getters.append(name);
+                }
+            }
+            return line + " payload=" + payload.getClass().getSimpleName()
+                    + " getCurrentPlayTime=" + timingValue(payload, "getCurrentPlayTime")
+                    + " " + duration + "=" + timingValue(payload, duration)
+                    + " unitsPerSecond=" + unitsPerSecond(source) + " timingGetters=[" + getters + "]";
+        }
+
+        private static String timingValue(Object payload, String method) {
+            try {
+                Object value = payload.getClass().getMethod(method).invoke(payload);
+                return value instanceof Number ? String.valueOf(((Number) value).longValue()) : "not numeric";
+            } catch (NoSuchMethodException missing) {
+                return "missing";
+            } catch (IllegalAccessException | InvocationTargetException | RuntimeException error) {
+                return "unavailable";
+            }
+        }
+
+        private static String durationMethod(int source) {
+            return source == ANDROID_AUTO ? "getTotalPlayTime" : "getTotalPlaytime";
+        }
+
+        private static int unitsPerSecond(int source) {
+            return source == ANDROID_AUTO ? 1 : 1000;
         }
 
         private int numberField(Object payload, String method) {

@@ -6,7 +6,6 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.ColorDrawable;
-import android.hardware.display.DisplayManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
@@ -68,6 +67,8 @@ public final class CardService extends Service {
     private NavCard navCard;
     private Presentation presentation;
     private ClusterView view;
+    private VehicleProfile vehicle;
+    private boolean compactCluster;
     private void onVolume(int level) {
         main.post(() -> {
             if (showsFeedback()) view.showVolume(level);
@@ -93,6 +94,7 @@ public final class CardService extends Service {
         super.onCreate();
         IgnitionReader.append(System.currentTimeMillis() + " service created");
         LogService.sync(this);
+        vehicle = new VehicleProfile();
         startup = new StartupControl(this);
         ignition = new IgnitionReader(this, () -> main.post(this::reconcile));
         page = new ClusterPageReader(this, this::reconcile);
@@ -117,6 +119,7 @@ public final class CardService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        compactCluster = CardSettings.compactCluster(this, vehicle);
         reconcile();
         if (!CardSettings.needsService(this)) {
             stopSelf();
@@ -217,6 +220,7 @@ public final class CardService extends Service {
         boolean visible = view != null && page.isNavigation();
         range.update(visible && CardSettings.showRange(this));
         if (view != null) {
+            view.setCompact(compactCluster);
             // The view includes the opaque page cover. Yield it during interruptions and page changes.
             view.setVisibility(visible ? android.view.View.VISIBLE : android.view.View.INVISIBLE);
             renderRange();
@@ -259,13 +263,13 @@ public final class CardService extends Service {
     }
 
     private void show() {
-        DisplayManager displays = (DisplayManager) getSystemService(DISPLAY_SERVICE);
-        Display display = displays.getDisplay(1);
-        if (display == null || !display.isValid()) return; // retried on the next tick
+        Display display = VehicleProfile.cluster(this);
+        if (display == null) return; // retried on the next tick
 
         Presentation candidate = new Presentation(this, display);
         candidate.requestWindowFeature(Window.FEATURE_NO_TITLE);
         ClusterView content = new ClusterView(candidate.getContext());
+        content.setCompact(compactCluster);
         candidate.setContentView(content);
         Window window = candidate.getWindow();
         window.setType(WindowManager.LayoutParams.TYPE_SYSTEM_ERROR);
