@@ -42,14 +42,14 @@ final class CivicDiagnosticDialog {
                 if (!dialog.isShowing()) return;
                 if (!session.begun()) {
                     dialog.setTitle("Diagnostic Tool");
-                    instructions.setText("Park before starting. Dashi will guide you through cluster, climate, "
+                    instructions.setText("Park before starting. Dashi will guide you through instrument cluster, climate, "
                             + "and playback checks. Skip any control your car doesn’t have.");
                     status.setText("Dashi saves control readings and playback timing locally for you to share.");
                     next.setText("Begin");
                     skip.setVisibility(View.GONE);
                 } else if (session.completed()) {
                     dialog.setTitle("Diagnostic report ready");
-                    instructions.setText(session.saved() ? "Send the report and any cluster photo to the developer. "
+                    instructions.setText(session.saved() ? "Send the report and the instrument cluster photo to the developer. "
                             + "The report is saved at\n" + CivicDiagnostics.file().getAbsolutePath()
                             : "Copy the report now. Dashi couldn’t save a file on this head unit.");
                     status.setText(session.lastResult());
@@ -81,7 +81,7 @@ final class CivicDiagnosticDialog {
                 Toast.makeText(context, "Report copied", Toast.LENGTH_SHORT).show();
             } else {
                 session.startStep();
-                if (session.current() == CivicDiagnostics.Step.CLUSTER) {
+                if (session.current() == CivicDiagnostics.Step.INSTRUMENT_CLUSTER) {
                     String result = preview.show();
                     session.previewResult(result == null ? "shown" : result);
                 }

@@ -35,7 +35,7 @@ final class LogFilter {
         "wpa_supplicant", "hostapd", "ActivityManager", "DEBUG", "libc", "AndroidRuntime",
         "CrvSample", "CrvLog", "CrvFeed", "CrvVolume", "CrvTouch", "CrvStartup", "CrvBarBan", "CrvSetup",
         "CrvDash", "CrvDiagnostic", "CrvRange", "CrvJam",
-        "CrvUpdate", "CrvBubbles", "CrvClimate", "ClusterNav", "ClusterPage", "ClusterIgnition",
+        "CrvUpdate", "CrvBubbles", "ClusterNav", "ClusterPage", "ClusterIgnition",
         "am_crash", "am_anr", "am_proc_start", "power_sleep_requested", "power_screen_state", "boot_progress_start"
     };
 

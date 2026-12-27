@@ -13,13 +13,14 @@ final class VehicleProfile {
     private static final String MODEL = "/dev/vehicle_sts/type_of_vehicle_model";
 
     final String model;
+    final boolean civicLayout;
 
-    VehicleProfile() {
+    VehicleProfile(Context context) {
         model = readModel();
-    }
-
-    boolean knownCrv() {
-        return "TLAA".equals(model);
+        // The CR-V reports TLAA. Civic Alpha uses the narrower fit on other head units,
+        // including those where the model code is unavailable.
+        civicLayout = !"TLAA".equals(model)
+                && UpdateChannel.installed(Updater.installedName(context)) == UpdateChannel.CIVIC_ALPHA;
     }
 
     static Display cluster(Context context) {

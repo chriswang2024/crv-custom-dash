@@ -53,7 +53,7 @@ as root.
 ## Use
 
 1. Park. Pair your iPhone with HandsFreeLink, leave Bluetooth and Wi-Fi on, and unplug USB.
-2. Open Dashi on the head unit and switch **Wireless CarPlay** on. Dashi's status line under the switch shows
+2. Open Dashi and turn on **Head unit → Wireless CarPlay**. Dashi's status line under the switch shows
    progress.
 3. After about half a minute the CarPlay screen appears and the sound plays through the car. From then on Dashi
    starts it again at every ignition-on while the switch stays on.

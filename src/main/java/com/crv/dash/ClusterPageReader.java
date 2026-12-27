@@ -43,9 +43,9 @@ final class ClusterPageReader {
         Intent intent = new Intent(SERVICE).setClassName(PACKAGE, PACKAGE + ".StrgSwApService");
         try {
             if (context.bindService(intent, next, Context.BIND_AUTO_CREATE)) connection = next;
-            else Log.w(TAG, "Cluster status service unavailable");
+            else Log.w(TAG, "Instrument cluster status service unavailable");
         } catch (SecurityException error) {
-            Log.w(TAG, "Cluster status service denied access", error);
+            Log.w(TAG, "Instrument cluster status service denied access", error);
         }
     }
 

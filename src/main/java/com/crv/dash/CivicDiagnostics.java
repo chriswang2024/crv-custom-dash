@@ -30,7 +30,7 @@ import java.util.Locale;
 /** Runs one timed step at a time, including while the tester has another screen open. Main thread only. */
 final class CivicDiagnostics {
     enum Step {
-        CLUSTER("Cluster photo", "Select Navigation on the cluster. Start the demo and photograph the whole "
+        INSTRUMENT_CLUSTER("Instrument cluster photo", "Select Navigation and photograph the whole "
                 + "instrument cluster, including the numbered marks. Send the photo with the report.", 20),
         DRIVER("Driver temperature", "With climate on and SYNC off if available, turn the driver temperature up "
                 + "by one setting.", 12),
@@ -38,8 +38,6 @@ final class CivicDiagnostics {
                 + "if you have only one temperature control.", 12),
         FAN("Fan speed", "Turn the fan up by one setting.", 12),
         VOLUME("Volume", "Turn the volume down one step. This checks whether the factory header responds.", 12),
-        CLIMATE("Factory climate screen", "Open Honda’s climate screen. Change the fan speed once and leave "
-                + "the screen open for a few seconds. Return to Dashi when the capture ends.", 20),
         PLAY("Music progress", "Open CarPlay or your usual media source and play a song. Let it play for at least "
                 + "10 seconds, then return to Dashi.", 25),
         PAUSE("Pause and resume", "Pause the song for a few seconds, then resume it. Return to Dashi when done.", 20),
@@ -68,7 +66,6 @@ final class CivicDiagnostics {
         "ACTION_INTERRUPT_FILTER_EXIT", "ACTION_LAYOUT_CHANGED"
     };
     private static final String AUDIO_PACKAGE = "com.mitsubishielectric.ada.appservice.avapservice";
-    private static final String CLIMATE_PACKAGE = "com.mitsubishielectric.ada.app.aircon";
     private static final Step[] STEPS = Step.values();
     private static CivicDiagnostics instance;
 
@@ -83,7 +80,6 @@ final class CivicDiagnostics {
     private HandlerThread worker;
     private Handler sampler;
     private boolean sampling;
-    private byte[] climateFrame;
     private final Runnable finish = this::finishStep;
     private final BroadcastReceiver header = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -157,13 +153,11 @@ final class CivicDiagnostics {
                 .append("Honda model=").append(vehicle.model).append(" API=").append(Build.VERSION.SDK_INT)
                 .append(" firmware=").append(buildId(Build.DISPLAY)).append('\n')
                 .append("Center ").append(VehicleProfile.dimensions(displays.getDisplay(Display.DEFAULT_DISPLAY))).append('\n')
-                .append("Cluster ").append(VehicleProfile.dimensions(VehicleProfile.cluster(context)))
-                .append(" layout=").append(CardSettings.compactCluster(context, vehicle) ? "compact" : "standard").append('\n')
+                .append("Instrument cluster ").append(VehicleProfile.dimensions(VehicleProfile.cluster(context)))
+                .append(" layout=").append(vehicle.civicLayout ? "Civic" : "standard").append('\n')
                 .append("Factory audio package version=").append(packageVersion(AUDIO_PACKAGE)).append('\n')
-                .append("Factory climate package version=").append(packageVersion(CLIMATE_PACKAGE)).append('\n')
-                .append("Climate screen enabled=").append(CardSettings.climate(context))
-                .append(" bubbles enabled=").append(CardSettings.bubbles(context))
-                .append(" cluster enabled=").append(CardSettings.isEnabled(context))
+                .append("Bubbles enabled=").append(CardSettings.bubbles(context))
+                .append(" instrument cluster enabled=").append(CardSettings.isEnabled(context))
                 .append(" rolling logs enabled=").append(CardSettings.diagnostics(context)).append('\n');
         mark("begin");
         save();
@@ -187,13 +181,9 @@ final class CivicDiagnostics {
         } catch (SecurityException denied) {
             record("header receiver registration denied");
         }
-        if (step.samplesMedia() || step == Step.CLIMATE) {
-            if (step == Step.CLIMATE) {
-                climateFrame = new byte[12 + NavParser.FRAME_WIDTH * NavParser.FRAME_HEIGHT * 4];
-            } else {
-                songs = new SongReader(context);
-                songs.start();
-            }
+        if (step.samplesMedia()) {
+            songs = new SongReader(context);
+            songs.start();
             worker = new HandlerThread("civic-sampler");
             worker.start();
             sampler = new Handler(worker.getLooper());
@@ -211,21 +201,18 @@ final class CivicDiagnostics {
                 record("foreground=" + activity);
                 lastActivity = activity;
             }
-            if (!sampling && sampler != null && (songs != null || activity.startsWith(CLIMATE_PACKAGE + "/"))) {
-                sampleFactory();
-            }
+            if (!sampling && sampler != null) sampleMedia();
             main.postDelayed(this, 1000);
         }
     };
 
-    private void sampleFactory() {
+    private void sampleMedia() {
         sampling = true;
         Handler target = sampler;
         SongReader reader = songs;
-        byte[] frame = climateFrame;
         long request = SystemClock.uptimeMillis();
         target.post(() -> {
-            String result = reader == null ? climateDiagnostic(frame) : "media " + reader.timingDiagnostic();
+            String result = "media " + reader.timingDiagnostic();
             main.post(() -> {
                 if (target != sampler) return;
                 sampling = false;
@@ -235,19 +222,8 @@ final class CivicDiagnostics {
         });
     }
 
-    private String climateDiagnostic(byte[] frame) {
-        try {
-            if (!ClimateScreen.inFront(context)) return "climate screen closed";
-            NavReader.capture(frame, main);
-            if (!ClimateScreen.inFront(context)) return "climate screen closed during read";
-            return "climate " + ClimateState.diagnostic(frame, 12);
-        } catch (IOException | RuntimeException error) {
-            return "climate capture failed " + error.getClass().getSimpleName();
-        }
-    }
-
     void previewResult(String result) {
-        if (running() && current() == Step.CLUSTER) record("preview " + result);
+        if (running() && current() == Step.INSTRUMENT_CLUSTER) record("preview " + result);
     }
 
     void skipStep() {
@@ -265,21 +241,18 @@ final class CivicDiagnostics {
         listening = false;
         if (worker != null) {
             record("factory samples=" + samples + " readPending=" + sampling);
-            climateFrame = null;
             worker.quit();
             worker = null;
             sampler = null;
             sampling = false;
-        }
-        if (songs != null) {
             songs.stop();
             songs = null;
         }
         record("Honda header broadcasts seen=" + headerCount + " stored=" + headerStored
                 + " parsedByDashi=" + parsedCount + " cardStates=" + cardSamples);
-        if (current().samplesMedia() || current() == Step.CLIMATE) {
+        if (current().samplesMedia()) {
             lastResult = current().title + " · " + samples + " samples";
-        } else if (current() == Step.CLUSTER) {
+        } else if (current() == Step.INSTRUMENT_CLUSTER) {
             lastResult = null;
         } else {
             lastResult = current().title + " · " + headerCount + " broadcasts, " + parsedCount + " recognized";

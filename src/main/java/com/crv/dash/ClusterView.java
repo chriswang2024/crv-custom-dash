@@ -119,13 +119,14 @@ final class ClusterView extends View {
     // When to stop keeping the artwork's place, or 0 when it is not being kept.
     private long artWaitEnds;
     private NavCard navigation;
-    private boolean compact;
+    private final boolean civicLayout;
     private final Paint calibration = new Paint(Paint.ANTI_ALIAS_FLAG);
     private boolean showCalibration;
     private ClusterViewport viewport = new ClusterViewport(0, 0, false);
 
-    ClusterView(Context context) {
+    ClusterView(Context context, VehicleProfile vehicle) {
         super(context);
+        civicLayout = vehicle.civicLayout;
         // The typeface is set on every paint before anything is measured.
         Typeface face = typeface(context);
         background.setColor(0xff000000);
@@ -156,13 +157,6 @@ final class ClusterView extends View {
         if (range.set(reading)) invalidate();
     }
 
-    void setCompact(boolean compact) {
-        if (this.compact == compact) return;
-        this.compact = compact;
-        viewport = new ClusterViewport(getWidth(), getHeight(), compact);
-        invalidate();
-    }
-
     void showCalibration() {
         showCalibration = true;
         calibration.setColor(0xff81d4fa);
@@ -181,7 +175,7 @@ final class ClusterView extends View {
     @Override
     protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
-        viewport = new ClusterViewport(width, height, compact);
+        viewport = new ClusterViewport(width, height, civicLayout);
     }
 
     void showVolume(int value) {

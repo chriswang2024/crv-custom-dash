@@ -55,15 +55,6 @@ final class HeaderListener {
         }
     };
 
-    /** The newest temperatures heard, or null before any. Both always come together. */
-    String passenger() {
-        return latestPassenger;
-    }
-
-    String driver() {
-        return latestDriver;
-    }
-
     HeaderListener(Context context, Listener listener) {
         this.context = context.getApplicationContext();
         this.listener = listener;

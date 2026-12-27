@@ -57,7 +57,6 @@ public final class CardService extends Service {
     private ClusterPageReader page;
     private ButtonRecorder buttons;
     private HeadUnitBubbles bubbles;
-    private ClimateScreen climate;
     private boolean destroyed, reading, cardActive;
     private SongReader songs;
     private VehicleRangeReader range;
@@ -68,7 +67,6 @@ public final class CardService extends Service {
     private Presentation presentation;
     private ClusterView view;
     private VehicleProfile vehicle;
-    private boolean compactCluster;
     private void onVolume(int level) {
         main.post(() -> {
             if (showsFeedback()) view.showVolume(level);
@@ -94,7 +92,7 @@ public final class CardService extends Service {
         super.onCreate();
         IgnitionReader.append(System.currentTimeMillis() + " service created");
         LogService.sync(this);
-        vehicle = new VehicleProfile();
+        vehicle = new VehicleProfile(this);
         startup = new StartupControl(this);
         ignition = new IgnitionReader(this, () -> main.post(this::reconcile));
         page = new ClusterPageReader(this, this::reconcile);
@@ -108,7 +106,6 @@ public final class CardService extends Service {
         bubbles = new HeadUnitBubbles(this, navigation::hold);
         // A ban left behind by an earlier crash would keep the factory bar off.
         bubbles.recover();
-        climate = new ClimateScreen(this, covered -> bubbles.climate(covered));
         readerThread = new HandlerThread("card-data");
         readerThread.start();
         reader = new Handler(readerThread.getLooper());
@@ -119,7 +116,6 @@ public final class CardService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        compactCluster = CardSettings.compactCluster(this, vehicle);
         reconcile();
         if (!CardSettings.needsService(this)) {
             stopSelf();
@@ -138,7 +134,6 @@ public final class CardService extends Service {
         hide();
         navigation.stop();
         jam.setEnabled(false);
-        climate.stop();
         bubbles.stop();
         ignition.stop();
         songs.stop();
@@ -180,7 +175,6 @@ public final class CardService extends Service {
         jam.setEnabled(showJam);
         trackIgnition(state);
         bubbles.update(CardSettings.bubbles(this) && state > 0);
-        climate.update(CardSettings.climate(this) && state > 0);
         CivicDiagnostics.captureCard(state, page, view, bubbles);
         startup.wireless(wireless && state > 0 && !WifiTest.isRunning(this));
         if (state == 0) MainActivity.closeIfOpen();
@@ -221,7 +215,6 @@ public final class CardService extends Service {
         boolean visible = view != null && page.isNavigation();
         range.update(visible && CardSettings.showRange(this));
         if (view != null) {
-            view.setCompact(compactCluster);
             // The view includes the opaque page cover. Yield it during interruptions and page changes.
             view.setVisibility(visible ? android.view.View.VISIBLE : android.view.View.INVISIBLE);
             renderRange();
@@ -269,8 +262,7 @@ public final class CardService extends Service {
 
         Presentation candidate = new Presentation(this, display);
         candidate.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        ClusterView content = new ClusterView(candidate.getContext());
-        content.setCompact(compactCluster);
+        ClusterView content = new ClusterView(candidate.getContext(), vehicle);
         candidate.setContentView(content);
         Window window = candidate.getWindow();
         window.setType(WindowManager.LayoutParams.TYPE_SYSTEM_ERROR);

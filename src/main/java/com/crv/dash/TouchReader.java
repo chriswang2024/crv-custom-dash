@@ -13,11 +13,6 @@ import java.io.IOException;
  * reports in screen pixels. Nothing is stored.
  */
 final class TouchReader {
-    interface Listener {
-        /** Called on the reading thread. */
-        void onTouch(int x, int y);
-    }
-
     interface TapListener {
         /** Called on the reading thread after a short press is released. */
         void onTap(int x, int y, long downAt);
@@ -28,17 +23,11 @@ final class TouchReader {
     private static final String DEVICE_NAME = "uinput4lvds";
     private static final long MAX_TAP_MS = 350;
 
-    private final Listener pressListener;
     private final TapListener tapListener;
     private Process process;
     private boolean running;
 
-    TouchReader(Listener pressListener) {
-        this(pressListener, null);
-    }
-
-    TouchReader(Listener pressListener, TapListener tapListener) {
-        this.pressListener = pressListener;
+    TouchReader(TapListener tapListener) {
         this.tapListener = tapListener;
     }
 
@@ -75,15 +64,12 @@ final class TouchReader {
                 int value = intAt(event, 12);
                 if (presses.add(type, code, value)) {
                     landedAt = eventTime(event);
-                    if (pressListener != null) pressListener.onTouch(presses.x, presses.y);
-                } else if (presses.tapped && tapListener != null
-                        && eventTime(event) - landedAt <= MAX_TAP_MS) {
+                } else if (presses.tapped && eventTime(event) - landedAt <= MAX_TAP_MS) {
                     tapListener.onTap(presses.startX, presses.startY, landedAt);
                 }
             }
         } catch (IOException ended) {
             synchronized (this) {
-                // Without this the climate screen still follows the factory one, only a little later.
                 if (running && mine == process) Log.w(TAG, "Touches cannot be read", ended);
             }
         } finally {
