@@ -74,6 +74,12 @@ final class ClusterPageReader {
         return s != null && s.isNavigation();
     }
 
+    String diagnostic() {
+        Status current = status;
+        return current == null ? "page=unknown" : "page=" + current.page + " interrupt=" + current.interrupt
+                + " info=" + current.info + " navigation=" + current.isNavigation();
+    }
+
     /** Also wait out a factory popup before restarting the display service. */
     boolean isClear() {
         Status s = status;

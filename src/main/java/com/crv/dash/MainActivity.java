@@ -80,6 +80,7 @@ public final class MainActivity extends Activity {
     private ClusterView panel;
     private SongReader.Song song;
     private boolean demoPreview;
+    private AlertDialog diagnosticDialog;
     private long demoStartedAt;
     private Bitmap demoArtwork;
     private int readingSession;
@@ -420,10 +421,14 @@ public final class MainActivity extends Activity {
         card.addView(ui.text("Honda model · " + vehicle.model + "\nCluster · "
                 + VehicleProfile.dimensions(VehicleProfile.cluster(this)), 14, Ui.MUTED));
         TextView diagnosticTool = ui.button("Diagnostic Tool", true, v ->
-                CivicDiagnosticDialog.show(this, ui, vehicle, () -> {
+                diagnosticDialog = CivicDiagnosticDialog.show(this, ui, vehicle, () -> {
                     closePreview("");
                     String error = showPreview(true);
-                    if (error == null) panel.showCalibration();
+                    if (error == null) {
+                        ClusterView demo = panel;
+                        demo.showCalibration();
+                        demo.post(() -> CivicDiagnostics.get(this).previewResult(demo.diagnostic()));
+                    }
                     return error;
                 }));
         card.addView(diagnosticTool, ui.spaced(ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -529,6 +534,10 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        if (diagnosticDialog != null) {
+            diagnosticDialog.dismiss();
+            diagnosticDialog = null;
+        }
         ++readingSession;
         main.removeCallbacks(followSettings);
         reader.removeCallbacksAndMessages(null);

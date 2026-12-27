@@ -171,6 +171,13 @@ final class ClusterView extends View {
         invalidate();
     }
 
+    String diagnostic() {
+        return "view=" + getWidth() + "x" + getHeight() + " scale=" + viewport.cardScale
+                + " offset=" + viewport.cardX + "," + viewport.cardY + " visible=" + isShown()
+                + " split=" + (navigation != null) + " hasSong=" + (shownSong != null)
+                + " position=" + progress.positionText() + " duration=" + progress.durationText();
+    }
+
     @Override
     protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);

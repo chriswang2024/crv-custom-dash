@@ -181,6 +181,7 @@ public final class CardService extends Service {
         trackIgnition(state);
         bubbles.update(CardSettings.bubbles(this) && state > 0);
         climate.update(CardSettings.climate(this) && state > 0);
+        CivicDiagnostics.captureCard(state, page, view, bubbles);
         startup.wireless(wireless && state > 0 && !WifiTest.isRunning(this));
         if (state == 0) MainActivity.closeIfOpen();
         // Only live wheel feedback needs the extra logcat process. Diagnostics has its own reader.

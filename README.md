@@ -137,15 +137,23 @@ Dashi keeps a rolling log of up to 20 MB in `/sdcard/crv-dash/logs` on the head 
 
 ### Civic Diagnostic Tool
 
-On `civic-alpha`, park and open **Diagnostics → Diagnostic Tool**. Dashi walks you through a cluster photo, driver and passenger temperature changes, fan speed, the factory climate screen, and media playback, pause and track changes. Skip any step your trim does not support. If a step takes you to Honda’s climate screen or CarPlay, reopen Dashi and tap **Diagnostic Tool** again to continue.
+On `civic-alpha`, park and open **Diagnostics → Diagnostic Tool**. Dashi walks you through a cluster photo, driver and passenger temperature changes, fan speed, volume, the factory climate screen, and media playback, pause and track changes. Tap **Start step** before each action. Skip controls your trim lacks. If a step takes you to Honda’s climate screen or CarPlay, reopen Dashi and tap **Diagnostic Tool** again to continue.
 
-The report records the Honda model code, display sizes, the factory screens used, climate broadcast fields and media timing. Dashi saves it locally and gives you a **Copy report** button. You can also copy the file over ADB.
+The report includes the Honda model code, display geometry, cluster page and interruptions, header broadcasts, climate control readings and playback counters alongside Dashi’s displayed times. It saves the color values used to identify the climate controls. It excludes screenshots, song titles and artist names. The guided report works even with **Keep diagnostic logs** off.
+
+When **Diagnostic report ready** appears, use **Copy report** or run this command from a computer connected to the head unit over ADB. It saves the report in the current folder.
 
 ```sh
-adb pull /sdcard/crv-dash/diagnostics/civic-report.txt
+adb pull /sdcard/crv-dash/diagnostics/civic-report.txt .
 ```
 
 Send the report and a photo of the entire cluster. Under **Cluster**, try **Compact cluster layout** if the card clips near the gauge. The numbered marks in the diagnostic demo help identify where the physical gauge trims the Android output.
+
+For additional troubleshooting, enable **Keep diagnostic logs** before the test. After the last step, wait a few seconds for buffered lines to flush. You can then copy the rolling logs into one file. Search for `CrvDiagnostic` to match steps with the report. Review this file before sharing, especially older entries that may include device identifiers.
+
+```sh
+adb shell "cat /sdcard/crv-dash/logs/dashi-*.log" > dashi-logs.txt
+```
 
 ## Updates
 

@@ -15,12 +15,15 @@ import java.util.regex.Pattern;
  * that could carry a password or a song's title are dropped whole. Pure Java, so it runs in the tests.
  */
 final class LogRedactor {
-    private static final Pattern MAC = Pattern.compile("(?<![0-9A-Za-z])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])");
+    // Some A2DP messages concatenate an address and the next word without a space.
+    private static final Pattern MAC = Pattern.compile("(?<![0-9A-Za-z])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}");
     // Addresses written without colons: Honda's "[DUMP:6]4089C223A641" and AirPlay's "D=0x4089c223a641".
     private static final Pattern MAC_PLAIN = Pattern.compile("(\\[DUMP:\\d+\\]|D=0x)([0-9A-Fa-f]{12})(?![0-9A-Fa-f])");
     private static final Pattern LONG_HEX = Pattern.compile("(?<![0-9A-Za-z])[0-9A-Fa-f]{48,}(?![0-9A-Za-z])");
     private static final Pattern SSID = Pattern.compile("(?i)(SSID\\s*=\\s*)('[^']*'|\"[^\"]*\")");
     private static final Pattern SECRET = Pattern.compile("(?i)passphrase|\\bpsk\\b|\\bpassword\\b|wpa_passphrase|pairing key|\\bkey=");
+    private static final Pattern IDENTIFIER = Pattern.compile(
+            "(?i)(?:serial[ _-]?(?:number|no)|\\bvin|\\bimei|phone[ _-]?number)\\s*[=:]");
     private static final Pattern TITLE = Pattern.compile("(?i)\\b(title|artist|album|track ?name|song ?name|genre)\\s*[=:]\\s*[^\\s,;]");
     // The places the phone's name appears. The name ends at the next field.
     private static final Pattern[] NAMES = {
@@ -39,7 +42,7 @@ final class LogRedactor {
 
     /** The line with its identifying parts masked, or null when the whole line must not be stored. */
     String clean(String line) {
-        if (SECRET.matcher(line).find() || TITLE.matcher(line).find()) return null;
+        if (SECRET.matcher(line).find() || TITLE.matcher(line).find() || IDENTIFIER.matcher(line).find()) return null;
         String out = line;
         for (Pattern pattern : NAMES) {
             Matcher match = pattern.matcher(out);

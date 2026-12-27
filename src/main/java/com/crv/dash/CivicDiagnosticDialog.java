@@ -17,7 +17,7 @@ final class CivicDiagnosticDialog {
         String show();
     }
 
-    static void show(Context context, Ui ui, VehicleProfile vehicle, Preview preview) {
+    static AlertDialog show(Context context, Ui ui, VehicleProfile vehicle, Preview preview) {
         CivicDiagnostics session = CivicDiagnostics.get(context);
         Handler main = new Handler();
         LinearLayout body = new LinearLayout(context);
@@ -52,17 +52,18 @@ final class CivicDiagnosticDialog {
                     instructions.setText(session.saved() ? "Send the report and any cluster photo to the developer. "
                             + "The report is saved at\n" + CivicDiagnostics.file().getAbsolutePath()
                             : "Copy the report now. Dashi couldn’t save a file on this head unit.");
-                    status.setText("");
+                    status.setText(session.lastResult());
                     next.setText("Copy report");
                     skip.setText("New report");
+                    skip.setEnabled(true);
                     skip.setVisibility(View.VISIBLE);
                 } else {
                     CivicDiagnostics.Step step = session.current();
                     dialog.setTitle(session.stepNumber() + " of " + session.stepCount() + " · " + step.title);
                     instructions.setText(step.instruction);
-                    status.setText(session.running()
-                            ? "Recording · " + session.remaining() + " seconds left"
-                            : "Tap Start step, then follow the instruction. Reopen Diagnostic Tool to continue.");
+                    String previous = session.lastResult() == null ? "" : session.lastResult() + "\n";
+                    status.setText(session.running() ? "Recording · " + session.remaining() + " seconds left"
+                            : previous + "Tap Start step first. Reopen Diagnostic Tool to continue.");
                     next.setText("Start step");
                     skip.setText("Skip");
                     skip.setVisibility(View.VISIBLE);
@@ -96,5 +97,6 @@ final class CivicDiagnosticDialog {
         });
         dialog.setOnDismissListener(ignored -> main.removeCallbacks(refresh));
         refresh.run();
+        return dialog;
     }
 }

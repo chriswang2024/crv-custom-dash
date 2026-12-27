@@ -4,6 +4,15 @@ package com.crv.dash;
 final class DiagnosticHeader {
     private static final int LIMIT = 16;
 
+    static String extra(Object value) {
+        if (value == null) return "absent";
+        if (value instanceof int[]) return numbers((int[]) value);
+        if (value instanceof String[]) return textParts((String[]) value);
+        if (value instanceof Integer) return numbers(new int[] {(Integer) value});
+        if (value instanceof String) return textParts(new String[] {(String) value});
+        return "other";
+    }
+
     static String describe(int[] function, String[] parts, int[] numericParts) {
         HeaderEvent event = HeaderEvent.parse(function, parts);
         String kind = "unrecognized";

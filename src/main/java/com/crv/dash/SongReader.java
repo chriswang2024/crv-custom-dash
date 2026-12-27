@@ -40,6 +40,7 @@ final class SongReader {
     private final Context context;
     private boolean bound;
     private volatile AudioService audio;
+    private volatile String connectionState = "idle";
 
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
@@ -49,11 +50,13 @@ final class SongReader {
                 Log.i(TAG, "Connected to factory audio service");
             } catch (ClassNotFoundException | NoSuchMethodException | IllegalAccessException |
                     InvocationTargetException | RuntimeException | LinkageError error) {
+                connectionState = "audio library unavailable " + error.getClass().getSimpleName();
                 Log.w(TAG, "Factory audio library unavailable", error);
             }
         }
 
         @Override public void onServiceDisconnected(ComponentName name) {
+            connectionState = "disconnected";
             audio = null;
         }
     };
@@ -67,9 +70,14 @@ final class SongReader {
         Intent intent = new Intent(SERVICE_INTERFACE);
         intent.setClassName(SERVICE_PACKAGE, SERVICE_PACKAGE + ".AvApService");
         try {
+            connectionState = "binding";
             bound = context.bindService(intent, connection, Context.BIND_AUTO_CREATE);
-            if (!bound) Log.w(TAG, "Factory audio service unavailable");
+            if (!bound) {
+                connectionState = "bind failed";
+                Log.w(TAG, "Factory audio service unavailable");
+            }
         } catch (SecurityException error) {
+            connectionState = "bind denied";
             Log.w(TAG, "Factory audio service refused the connection", error);
         }
     }
@@ -90,7 +98,7 @@ final class SongReader {
     /** Samples the factory timing interface without asking it for titles, artists or artwork. */
     String timingDiagnostic() {
         AudioService service = audio;
-        if (service == null) return "factory audio service disconnected";
+        if (service == null) return "factory audio service " + connectionState;
         try {
             return service.timingDiagnostic();
         } catch (IllegalAccessException | InvocationTargetException | RuntimeException | LinkageError error) {
@@ -221,7 +229,7 @@ final class SongReader {
             }
             int positionSeconds = -1;
             int durationSeconds = -1;
-            if (source == CARPLAY || source == ANDROID_AUTO || source == IPOD) {
+            if (hasTiming(source)) {
                 int duration = numberField(payload, durationMethod(source));
                 int position = numberField(payload, "getCurrentPlayTime");
                 // The factory iPod and CarPlay metadata uses milliseconds.
@@ -281,38 +289,32 @@ final class SongReader {
         private String timingDiagnostic() throws IllegalAccessException, InvocationTargetException {
             int active = (Integer) currentSource.invoke(remote);
             int source = titleSource(active);
-            String line = "active=" + active + " source=" + source;
-            if (source < 0) return line;
-            int status = (Integer) playStatus.invoke(remote, source);
-            line += " playStatus=" + status;
-            Object display = displayData.invoke(remote, source);
-            Object payload = display == null ? null : dataPayload.invoke(display);
-            if (payload == null) return line + " payload=none";
-            String duration = durationMethod(source);
-            StringBuilder getters = new StringBuilder();
-            for (Method method : payload.getClass().getMethods()) {
-                String name = method.getName();
-                if (method.getParameterTypes().length == 0 && name.startsWith("get")
-                        && name.matches(".*(Time|time|Duration|Position|Elapsed).*") && getters.length() < 200) {
-                    if (getters.length() > 0) getters.append(',');
-                    getters.append(name);
-                }
+            String line = "active=" + active + " mappedSource=" + source;
+            if (active < 0) return line + " no active source";
+            // A new Civic source ID may have usable display data even when the card ignores it.
+            int query = source < 0 ? active : source;
+            line += hasTiming(source) ? " expected=getCurrentPlayTime," + durationMethod(source)
+                    + " unitsPerSecond=" + unitsPerSecond(source) : " timing disabled for source";
+            try {
+                int status = (Integer) playStatus.invoke(remote, query);
+                line += " playStatus=" + status + " playing=" + (status == PLAY_STARTED || status == PLAY_RESUMED);
+            } catch (IllegalAccessException | InvocationTargetException | RuntimeException error) {
+                line += " playStatus=" + error.getClass().getSimpleName();
             }
-            return line + " payload=" + payload.getClass().getSimpleName()
-                    + " getCurrentPlayTime=" + timingValue(payload, "getCurrentPlayTime")
-                    + " " + duration + "=" + timingValue(payload, duration)
-                    + " unitsPerSecond=" + unitsPerSecond(source) + " timingGetters=[" + getters + "]";
+            try {
+                Object display = displayData.invoke(remote, query);
+                if (display == null) return line + " display=none";
+                Object payload = dataPayload.invoke(display);
+                if (payload == null) return line + " payload=none";
+                return line + " payload=" + payload.getClass().getSimpleName()
+                        + " counters=" + DiagnosticTiming.describe(payload);
+            } catch (IllegalAccessException | InvocationTargetException | RuntimeException error) {
+                return line + " display read failed " + error.getClass().getSimpleName();
+            }
         }
 
-        private static String timingValue(Object payload, String method) {
-            try {
-                Object value = payload.getClass().getMethod(method).invoke(payload);
-                return value instanceof Number ? String.valueOf(((Number) value).longValue()) : "not numeric";
-            } catch (NoSuchMethodException missing) {
-                return "missing";
-            } catch (IllegalAccessException | InvocationTargetException | RuntimeException error) {
-                return "unavailable";
-            }
+        private static boolean hasTiming(int source) {
+            return source == CARPLAY || source == ANDROID_AUTO || source == IPOD;
         }
 
         private static String durationMethod(int source) {

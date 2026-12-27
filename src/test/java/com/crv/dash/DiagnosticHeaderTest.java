@@ -11,6 +11,8 @@ public final class DiagnosticHeaderTest {
                 && unknown.contains("intParts=[14,number]") && unknown.endsWith("unrecognized"),
                 "unknown layout keeps control values and drops arbitrary text");
         check(DiagnosticHeader.describe(null, null, null).contains("function=absent"), "missing extras");
+        check(DiagnosticHeader.extra("private").equals("[text]"), "layout strings filtered");
+        check(DiagnosticHeader.extra(new int[] {1, 42}).equals("[1,42]"), "layout codes");
         System.out.println("Diagnostic header checks passed");
     }
 

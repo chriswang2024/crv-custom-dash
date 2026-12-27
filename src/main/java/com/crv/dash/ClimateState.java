@@ -44,6 +44,21 @@ final class ClimateState {
     /** 0 to 7. */
     final int fan;
 
+    /** The two color channels used by read(), in probe order. Never retains the captured screen. */
+    static String diagnostic(byte[] frame, int offset) {
+        StringBuilder probes = new StringBuilder();
+        for (int[] point : PROBES) {
+            int at = offset + (point[1] * NavParser.FRAME_WIDTH + point[0]) * 4;
+            if (at + 2 >= frame.length) return "incomplete frame";
+            if (probes.length() > 0) probes.append(',');
+            probes.append(frame[at] & 255).append('/').append(frame[at + 2] & 255);
+        }
+        ClimateState result = read(frame, offset);
+        String parsed = result == null ? "unrecognized" : "acOn=" + result.acOn + " acOff=" + result.acOff
+                + " mode=" + result.mode + " fan=" + result.fan;
+        return parsed + " red/blue[AC,mode,fan]=" + probes;
+    }
+
     ClimateState(boolean acOn, boolean acOff, int mode, int fan) {
         this.acOn = acOn;
         this.acOff = acOff;

@@ -31,7 +31,10 @@ public final class LogFilterTest {
         check(a.equals(b), "numbers do not change the key");
         check(!a.equals(LogFilter.key(entry("WCP", "tx 123 bytes at 0x7fab12"))), "words do");
         check(!a.equals(LogFilter.key(entry("MCS", "rx 123 bytes at 0x7fab12"))), "tag does");
-        check(LogFilter.TAGS.length > 20, "tag list");
+        for (String tag : new String[] {"CrvDash", "CrvDiagnostic", "CrvClimate", "CrvBubbles", "CrvRange", "CrvJam"}) {
+            check(java.util.Arrays.asList(LogFilter.TAGS).contains(tag) && keep("I", tag, "message"),
+                    "subscribed to " + tag);
+        }
         System.out.println("LogFilter checks passed");
     }
 

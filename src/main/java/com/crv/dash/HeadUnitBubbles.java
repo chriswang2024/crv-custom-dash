@@ -79,6 +79,11 @@ final class HeadUnitBubbles implements HeaderListener.Listener {
         giveBack();
     }
 
+    String diagnostic() {
+        return "bubbleListener=" + wanted + " factoryBarHeld=" + ban.isActive()
+                + " bubbleWindow=" + attached + " climateOverlay=" + climateCovered;
+    }
+
     private void giveBack() {
         suppressing = false;
         detach();

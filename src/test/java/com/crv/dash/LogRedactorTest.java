@@ -14,6 +14,11 @@ public final class LogRedactorTest {
         check(r.clean("40:89:C2:23:A6:41 and 40:89:C2:23:A6:42").equals(token(mac) + " and " + token(other)),
                 "mask every address on a line");
         check(!new LogRedactor("salt-two").clean("I x: 40:89:C2:23:A6:41").contains(token(mac)), "salt changes the token");
+        check(r.clean("BluetoothA2dpService: device:40:89:C2:23:A6:41Connected").contains(token(mac)),
+                "address adjacent to text");
+        check(r.clean("CarPlayApService: serialNumber=ABC1234") == null, "serial dropped");
+        check(r.clean("AvApService: SerialNumber : 12345678901234567") == null, "serial with spaces dropped");
+        check(r.clean("CarPlayApService: VIN=12345678901234567") == null, "VIN dropped");
 
         String dump = r.clean("[DUMP:6]4089C223A641 rest");
         check(dump != null && !dump.contains("4089C223A641") && dump.contains("[DUMP:6]bt-"), "dump form: " + dump);

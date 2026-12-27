@@ -32,6 +32,10 @@ public final class ClimateStateTest {
         set(gap, ClimateState.PROBES[6 + 4], BAR_ON);
         check(ClimateState.read(gap, HEADER) == null, "a lit fan bar after a gap");
         check(ClimateState.read(new byte[100], HEADER) == null, "short frame");
+        check(ClimateState.diagnostic(frame(true, false, 1, 2), HEADER).contains("mode=1 fan=2 red/blue[AC,mode,fan]=0/163"),
+                "decoded climate and probe readings");
+        check(ClimateState.diagnostic(gap, HEADER).startsWith("unrecognized red/blue"), "failed probe evidence kept");
+        check(ClimateState.diagnostic(new byte[100], HEADER).equals("incomplete frame"), "short diagnostic frame");
         // A gray picture, such as a camera, over the factory screen.
         byte[] camera = new byte[HEADER + NavParser.FRAME_WIDTH * NavParser.FRAME_HEIGHT * 4];
         java.util.Arrays.fill(camera, (byte) 100);
