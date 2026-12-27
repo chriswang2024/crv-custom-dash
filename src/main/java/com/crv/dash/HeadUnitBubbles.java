@@ -13,7 +13,7 @@ import android.view.WindowManager;
  * Replaces the factory climate and volume bar on the head unit's own screen with small bubbles at the bottom, so
  * that CarPlay's turn directions are visible.
  *
- * It takes over while CarPlay is in front and the ignition is on. It also holds the bar back for ClimateScreen.
+ * It takes over while CarPlay is in front and the ignition is on.
  * On other screens, or if suppression fails, the factory bar resumes. Main thread only.
  */
 final class HeadUnitBubbles implements HeaderListener.Listener {
@@ -31,7 +31,7 @@ final class HeadUnitBubbles implements HeaderListener.Listener {
     private final BarBan ban;
     private final WindowManager windows;
     private BubbleView view;
-    private boolean attached, suppressing, wanted, climateCovered;
+    private boolean attached, suppressing, wanted;
 
     HeadUnitBubbles(Context context, Pause pause) {
         this.context = context.getApplicationContext();
@@ -51,21 +51,7 @@ final class HeadUnitBubbles implements HeaderListener.Listener {
         wanted = shouldRun;
         if (wanted) listener.start();
         else listener.stop();
-        refresh();
-    }
-
-    /** While Dashi's climate screen is up it shows these changes itself, so the factory bar stays away there too. */
-    void climate(boolean covered) {
-        climateCovered = covered;
-        refresh();
-    }
-
-    private void refresh() {
-        if (climateCovered) {
-            suppressing = false;
-            detach();
-            ban.hold(SystemClock.elapsedRealtime());
-        } else if (wanted && NavReader.carPlayInFront(context)) {
+        if (wanted && NavReader.carPlayInFront(context)) {
             suppressing = true;
             ban.hold(SystemClock.elapsedRealtime());
         } else {
@@ -74,7 +60,7 @@ final class HeadUnitBubbles implements HeaderListener.Listener {
     }
 
     void stop() {
-        wanted = climateCovered = false;
+        wanted = false;
         listener.stop();
         giveBack();
     }

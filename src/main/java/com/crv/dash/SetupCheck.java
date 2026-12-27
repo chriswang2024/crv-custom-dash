@@ -57,7 +57,7 @@ final class SetupCheck {
 
     static final Item[] ITEMS = {
         new Item("Root access", "Needed for turn directions and updates"),
-        new Item("Cluster display", "The instrument cluster screen"),
+        new Item("Instrument cluster", "Where Dashi shows music and directions"),
         new Item("Car data", "Ignition and the music source"),
         new Item("CarPlay screen", "Needed to copy the turn directions"),
         new Item("Internet", "Only needed for updates"),

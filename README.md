@@ -1,7 +1,7 @@
 <h1 align="center">Dashi</h1>
 
 <p align="center">
-  Dashi is a beta Android app for the 2022 Honda CR-V. It features CarPlay music and directions in the cluster, redesigned climate controls, and experimental Wireless CarPlay on the head unit.<br>
+  Dashi is a beta Android app for the 2022 Honda CR-V. It features CarPlay music and directions in the instrument cluster, climate and volume bubbles, and experimental Wireless CarPlay on the head unit.<br>
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
 
 ## Instrument cluster
 
-Select the **Navigation** page on the cluster to see your next Apple Maps turn beside the music. Use the steering wheel buttons to skip tracks or adjust the volume.
+Select the **Navigation** page on the instrument cluster to see your next Apple Maps turn beside the music. Use the steering wheel buttons to skip tracks or adjust the volume.
 
 <table>
   <tr>
@@ -29,7 +29,7 @@ Select the **Navigation** page on the cluster to see your next Apple Maps turn b
 
 ## Quality of Life Improvements
 
-You can turn these features on or off under **Head unit** in Dashi. Both climate features are experimental and off by default.
+Under **Head unit**, you can enable climate and volume bubbles and enlarge Spotify Jam codes. The bubbles are experimental and off by default. Vehicle range is under **Instrument cluster**.
 
 <table>
   <tr>
@@ -37,38 +37,24 @@ You can turn these features on or off under **Head unit** in Dashi. Both climate
     <td><b>Climate and volume bubbles</b><br><br>Adjust the temperature and a bubble appears on that side of the screen. Fan speed and volume appear in the middle. The bubbles fade after a few seconds. This replaces the annoying bar that Honda displays (the one that covers the top of CarPlay) whenever there is a volume or climate change. </td>
   </tr>
   <tr>
-    <td><img src="docs/media/draft/climate-screen.gif" alt="The fan bar fills, airflow switches to face and feet, the driver temperature changes and A/C turns off."></td>
-    <td><b>Climate screen</b><br><br>Applies a skin over Honda's "ugly" Climate screen on the CR-V head unit to change the user interface. (This one is a bit more experimental, I've found some glitches where the underlying factory screen shows briefly. You can toggle this feature on or off as you please.)
-    </td>
-  </tr>
-  <tr>
     <td><img src="docs/media/draft/spotify-jam.gif" alt="A sample Jam code expands over the queue, then shrinks back when dismissed."></td>
     <td><b>Spotify Jam</b><br><br>Open <b>Queue &amp; Jam</b> in Spotify on CarPlay. Tap the QR code to enlarge it so passengers can scan from their seats. Tap outside the code to return to the queue.</td>
   </tr>
   <tr>
-    <td><img src="docs/media/range-corner.png" alt="The cluster card with a fuel pump icon and 388 miles of range at the bottom left, level with the outside temperature, odometer and clock."></td>
-    <td><b>Vehicle range</b><br><br>Shows your distance to empty in the bottom left of the cluster, beside the outside temperature.</td>
+    <td><img src="docs/media/range-corner.png" alt="The instrument cluster card with a fuel pump icon and 388 miles of range at the bottom left, level with the outside temperature, odometer and clock."></td>
+    <td><b>Vehicle range</b><br><br>Shows your distance to empty in the bottom left of the instrument cluster, beside the outside temperature.</td>
   </tr>
 </table>
 
 ## Settings and setup check
 
-The setup check opens the first time you run Dashi. It checks root access, the cluster display, vehicle data and the CarPlay screen, and shows what to check if anything fails.
+The setup check opens the first time you run Dashi. It checks root access, the instrument cluster, vehicle data and the CarPlay screen, and shows what to check if anything fails.
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/media/app-home.png" alt="The Dashi settings screen with now playing, the cluster controls, setup, demo and updates"></td>
-    <td width="50%"><img src="docs/media/setup-check-3.png" alt="The setup check with every item passing"></td>
-  </tr>
-  <tr>
-    <td><img src="docs/media/setup-check-2.png" alt="The setup check running, waiting for root access"></td>
-    <td><img src="docs/media/setup-check-4.png" alt="The setup check finding root access denied, with the fix beside it"></td>
-  </tr>
-</table>
+<img src="docs/media/setup-check-1.png" width="800" alt="Dashi setup check with instructions for starting the check while parked.">
 
 ## Wireless CarPlay
 
-The 2022 CR-V's head unit only does CarPlay over USB. Dashi's **Wireless CarPlay** switch makes the head unit start its
+The 2022 CR-V's head unit only does CarPlay over USB. Turning on **Head unit → Wireless CarPlay** in Dashi makes the head unit start its
 own Wi-Fi network and tell your iPhone that it can use CarPlay wirelessly. It takes about 30 seconds to connect and wired CarPlay stays available.
 
 **It is experimental and requires extra installation. Only installing the Dashi app will not provide Wireless CarPlay automatically.** Wireless CarPlay needs extra files on the head unit, and it can fail to connect or
@@ -77,13 +63,13 @@ requirements, the installer, what to expect and the risks before you try it.
 
 ## Safety
 
-Dashi draws over parts of the factory display. Brake Hold, Auto Engine Start/Stop Off, and Door Open messages have appeared over the cluster card in testing. Collision warnings are unverified. Test only while parked, and use the factory instruments for driving information.
+Dashi draws over parts of the factory display. Brake Hold, Auto Engine Start/Stop Off, and Door Open messages have appeared over the instrument cluster card in testing. Collision warnings are unverified. Test only while parked, and use the factory instruments for driving information.
 
 ## Requirements
 
 - A 2022 Honda CR-V with the 7-inch `MY16ADA` head unit running Android 4.2.2. Dashi should work on other 5th gen CR-V 7-inch head units (but I haven't tested them). Compatibility with other models and head units is unverified, but I know many other Hondas run Android 4.2.2 head units, so feel free to try and adapt Dashi to your vehicle! Pull requests appreciated.
 - Root access on the head unit and a way to install APKs, such as ADB or Honda Installer.
-- An iPhone connected over wired CarPlay for now playing, Apple Maps directions and the head unit bubbles. **Wireless CarPlay** is experimental and needs its own [install](wireless/README.md). The climate screen can be used without an iPhone.
+- An iPhone connected over wired CarPlay for now playing, Apple Maps directions and the head unit bubbles. **Wireless CarPlay** is experimental and needs its own [install](wireless/README.md).
 
 ## Install a release
 
@@ -125,9 +111,9 @@ Dashi needs a rooted head unit and a way to install APKs. If you aren't familiar
 2. Open Dashi on the head unit. Look for the speedometer icon. When the setup check opens, press **Start check**.
 3. Select **Navigation** on the instrument cluster. **Show card at car start** is on by default.
 
-Use **Show demo** to preview the cluster card without CarPlay, or **Check setup** to run the checks again.
+Use **Show demo** to preview the instrument cluster card without CarPlay, or **Check setup** to run the checks again.
 
-To show your distance to empty, park, then tap **Install range reader** under **Cluster** and turn on **Show vehicle range**. Dashi displays Honda’s distance-to-empty estimate to the left of the outside temperature, in the car’s units, and hides it when the reading is unavailable.
+To show your distance to empty, park, then tap **Install range reader** under **Instrument cluster** and turn on **Show vehicle range**. Dashi displays Honda’s distance-to-empty estimate to the left of the outside temperature, in the car’s units, and hides it when the reading is unavailable.
 
 Honda only gives the range to system apps, so the reader is a small one that Dashi adds to the head unit's system partition. It is **experimental**, has been tested on one 2022 CR-V, and writing to the system partition carries some risk. It is granted Honda's permission to read and write vehicle data, but it only reads the range and only answers Dashi ([source](src/reader/)). Tap **Uninstall range reader** to remove it. Do this before uninstalling Dashi, or the reader stays on the head unit.
 
@@ -139,7 +125,7 @@ Dashi keeps a rolling log of up to 20 MB in `/sdcard/crv-dash/logs` on the head 
 
 Each push to `beta` that changes the app builds a new [release](https://github.com/chriswang2024/crv-custom-dash/releases). The `civic-alpha` branch publishes experimental Civic builds as prereleases. Connect the head unit to Wi-Fi and tap **Update now** to install the latest build on your current channel. Use **Switch to civic-alpha** or **Switch to beta** in **Updates** to install the other channel and keep your settings. This needs root access.
 
-With **Update automatically** on, Dashi checks about 30 seconds after the car starts and retries once a minute if it can't reach GitHub, up to 10 attempts. It waits at least 10 minutes between successful checks and defers while experimental wireless CarPlay is active. Installing an update briefly restarts the cluster card. Your settings are kept: a toggle that was on or off stays that way after an update. Automatic updates are off by default.
+With **Update automatically** on, Dashi checks about 30 seconds after the car starts and retries once a minute if it can't reach GitHub, up to 10 attempts. It waits at least 10 minutes between successful checks and defers while experimental wireless CarPlay is active. Installing an update briefly restarts the instrument cluster card. Your settings are kept: a toggle that was on or off stays that way after an update. Automatic updates are off by default.
 
 Android only accepts an update signed with the same key as the installed app, so the button works if you installed the APK from a release. If you build your own, change the address in `Updater.java` to your fork and add your signing key as described in `.github/workflows/release.yml`.
 
@@ -153,7 +139,7 @@ Android only accepts an update signed with the same key as the installed app, so
 | `wireless/` | Wireless CarPlay: installer, on-unit scripts, helper app and receiver library source ([guide](wireless/README.md)) |
 | `.github/workflows/release.yml` | Builds and publishes each release |
 | `docs/media/` | README demos and screenshots |
-| `docs/render/` | Browser preview and capture scripts for the cluster animations |
+| `docs/render/` | Browser preview and capture scripts for the instrument cluster animations |
 | `build.ps1` | Builds and signs the APK on Windows or macOS, without Gradle |
 
 ## Build and install

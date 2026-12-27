@@ -17,9 +17,7 @@ final class CardSettings {
     private static final String KEY_POPUPS = "dash_feedback";
     private static final String KEY_RANGE = "show_vehicle_range";
     private static final String KEY_BUBBLES = "head_unit_bubbles";
-    private static final String KEY_CLIMATE = "climate_screen";
     private static final String KEY_JAM_QR = "spotify_jam_qr";
-    private static final String KEY_PASSENGER = "climate_passenger", KEY_DRIVER = "climate_driver";
     private static final String KEY_AUTO_UPDATE = "auto_update";
     private static final String KEY_LAST_CHECK = "auto_update_checked";
     private static final String KEY_SETUP_SEEN = "setup_seen";
@@ -79,16 +77,6 @@ final class CardSettings {
                 .putBoolean(KEY_BUBBLES, enabled).apply();
     }
 
-    /** Off until chosen: it draws over the factory climate screen, so that is the owner's decision. */
-    static boolean climate(Context context) {
-        return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(KEY_CLIMATE, false);
-    }
-
-    static void setClimate(Context context, boolean enabled) {
-        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
-                .putBoolean(KEY_CLIMATE, enabled).apply();
-    }
-
     static boolean jamQr(Context context) {
         return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(KEY_JAM_QR, true);
     }
@@ -96,17 +84,6 @@ final class CardSettings {
     static void setJamQr(Context context, boolean enabled) {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_JAM_QR, enabled).apply();
-    }
-
-    /** The temperatures last heard, as {passenger, driver}. Both null before any. The car only sends changes. */
-    static String[] temperatures(Context context) {
-        android.content.SharedPreferences saved = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
-        return new String[] {saved.getString(KEY_PASSENGER, null), saved.getString(KEY_DRIVER, null)};
-    }
-
-    static void setTemperatures(Context context, String passenger, String driver) {
-        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
-                .putString(KEY_PASSENGER, passenger).putString(KEY_DRIVER, driver).apply();
     }
 
     /** Off until chosen: the app installs new versions as root, so that is the owner's decision. */
@@ -172,6 +149,6 @@ final class CardSettings {
 
     static boolean needsService(Context context) {
         return isEnabled(context) || wireless(context) || autoUpdate(context) || bubbles(context)
-                || climate(context) || jamQr(context);
+                || jamQr(context);
     }
 }

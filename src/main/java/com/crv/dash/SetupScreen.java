@@ -17,7 +17,7 @@ final class SetupScreen {
         /** Leaves the setup check for the main screen. */
         void leave();
 
-        /** Shows the demo on the cluster. Returns what went wrong, or null. */
+        /** Shows the demo on the instrument cluster. Returns what went wrong, or null. */
         String showDemo();
     }
 
@@ -180,13 +180,13 @@ final class SetupScreen {
         if (good) {
             LinearLayout card = ui.card();
             card.setBackgroundDrawable(ui.surface(0xff0a141c, 0xff1f4259, 14));
-            TextView tip = ui.text("Last step: scroll the cluster to the Navigation page with the wheel buttons.", 17, 0xffc8d6e2);
+            TextView tip = ui.text("Use the steering wheel buttons to select Navigation on the instrument cluster.", 17, 0xffc8d6e2);
             card.addView(tip);
             content.addView(card, ui.spaced(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 12, 0, 0));
         }
         LinearLayout actions = actions();
         if (good) {
-            actions.addView(ui.button("Show demo on cluster", true, v -> {
+            actions.addView(ui.button("Show demo on the instrument cluster", true, v -> {
                 String problem = host.showDemo();
                 note = problem == null ? "The demo shows for 20 seconds." : problem;
                 refresh();

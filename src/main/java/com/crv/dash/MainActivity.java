@@ -212,6 +212,14 @@ public final class MainActivity extends Activity {
     private View headUnitCard() {
         LinearLayout card = ui.card();
         card.addView(ui.label("Head unit"));
+        wirelessRow = ui.toggle("Wireless CarPlay", CardSettings.wireless(this));
+        card.addView(wirelessRow.view);
+        wirelessRow.setListener(checked -> {
+            if (checked) WifiTest.password(this);
+            CardSettings.setWireless(this, checked);
+            settingsChanged();
+        });
+        card.addView(ui.divider());
         ToggleRow bubblesRow = ui.toggle("Climate and volume bubbles", CardSettings.bubbles(this));
         bubblesRow.setHint("Turn on to enable fan, temperature, and volume changes showing as small bubbles at the "
                 + "bottom of the screen. This disables the factory bar that covers the top of CarPlay whenever a "
@@ -219,14 +227,6 @@ public final class MainActivity extends Activity {
         card.addView(bubblesRow.view);
         bubblesRow.setListener(checked -> {
             CardSettings.setBubbles(this, checked);
-            settingsChanged();
-        });
-        card.addView(ui.divider());
-        ToggleRow climateRow = ui.toggle("Climate screen", CardSettings.climate(this));
-        climateRow.setHint("Turn on to enable redrawing the factory climate screen with a new look.");
-        card.addView(climateRow.view);
-        climateRow.setListener(checked -> {
-            CardSettings.setClimate(this, checked);
             settingsChanged();
         });
         card.addView(ui.divider());
@@ -244,7 +244,7 @@ public final class MainActivity extends Activity {
 
     private View clusterCard() {
         LinearLayout card = ui.card();
-        card.addView(ui.label("Cluster"));
+        card.addView(ui.label("Instrument cluster"));
 
         cardRow = ui.toggle("Show card at car start", CardSettings.isEnabled(this));
         cardRow.setHint("Turn on to enable Dashi automatically in the instrument cluster each time the car starts.");
@@ -262,9 +262,6 @@ public final class MainActivity extends Activity {
         rangeButton = ui.button("", false, tapped -> confirmRangeReader());
         card.addView(rangeButton, ui.spaced(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0, 4, 0, 4));
-        card.addView(ui.divider());
-        wirelessRow = ui.toggle("Wireless CarPlay", CardSettings.wireless(this));
-        card.addView(wirelessRow.view);
 
         cardRow.setListener(checked -> {
             CardSettings.setEnabled(this, checked);
@@ -272,11 +269,6 @@ public final class MainActivity extends Activity {
         });
         feedbackRow.setListener(checked -> {
             CardSettings.setFeedback(this, checked);
-            settingsChanged();
-        });
-        wirelessRow.setListener(checked -> {
-            if (checked) WifiTest.password(this);
-            CardSettings.setWireless(this, checked);
             settingsChanged();
         });
         return card;
@@ -433,7 +425,7 @@ public final class MainActivity extends Activity {
         rangeRow.setEnabled(rangeInstalled && !rangeBusy);
         rangeRow.setChecked(showRange);
         String rangeStatus = RangeInstaller.status();
-        rangeRow.setHint((rangeInstalled ? "Show distance to empty on the cluster, left of the outside temperature."
+        rangeRow.setHint((rangeInstalled ? "Show distance to empty on the instrument cluster, left of the outside temperature."
                 : "Needs the range reader.") + (rangeStatus.isEmpty() ? "" : "\nStatus: " + rangeStatus));
         Ui.setTextIfChanged(rangeButton, rangeBusy ? "Please wait…"
                 : rangeInstalled ? "Uninstall range reader" : "Install range reader");
@@ -473,7 +465,7 @@ public final class MainActivity extends Activity {
                 + "steering wheel buttons.";
         else if (!StartupControl.hasFeedback() || !CardSettings.feedback(this))
             feedbackStatus = "The factory overlays are handling volume changes and skips from the steering wheel "
-                    + "buttons. Select Navigation on the cluster to see Dashi.";
+                    + "buttons. Select Navigation on the instrument cluster to see Dashi.";
         else if (StartupControl.feedbackActive())
             feedbackStatus = "Dashi is now handling volume changes and skips from the steering wheel buttons.";
         else feedbackStatus = "While parked, select Navigation and leave the buttons idle for a few seconds.";
@@ -560,11 +552,11 @@ public final class MainActivity extends Activity {
         });
     }
 
-    /** Shows the preview on the cluster. Returns what went wrong, or null. */
+    /** Shows the preview on the instrument cluster. Returns what went wrong, or null. */
     private String showPreview(boolean demo) {
         DisplayManager displays = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
         Display display = displays.getDisplay(1);
-        if (display == null || !display.isValid()) return "The cluster display is unavailable.";
+        if (display == null || !display.isValid()) return "The instrument cluster is unavailable.";
 
         Presentation candidate = new Presentation(this, display);
         candidate.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -586,7 +578,7 @@ public final class MainActivity extends Activity {
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
         candidate.setOnDismissListener(dialog -> {
-            if (preview == candidate) closePreview("The cluster display closed.");
+            if (preview == candidate) closePreview("The instrument cluster preview closed.");
         });
 
         try {
@@ -596,13 +588,13 @@ public final class MainActivity extends Activity {
         } catch (WindowManager.BadTokenException | WindowManager.InvalidDisplayException error) {
             candidate.dismiss();
             demoPreview = false;
-            return "Android could not open the cluster preview.";
+            return "Android could not open the instrument cluster preview.";
         }
 
         preview = candidate;
         panel = content;
         demoButton.setText("Stop demo");
-        setStatus("Showing sample directions and music on the cluster for 20 seconds.");
+        setStatus("Showing sample directions and music on the instrument cluster for 20 seconds.");
         main.postDelayed(endPreview, PREVIEW_MS);
         return null;
     }

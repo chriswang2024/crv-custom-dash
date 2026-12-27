@@ -31,7 +31,7 @@ final class JamOverlay {
     private final WindowManager windows;
     private final Runnable captureAfterTap;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final TouchReader touches = new TouchReader(null, this::onTouch);
+    private final TouchReader touches = new TouchReader(this::onTouch);
     private boolean enabled;
     private View target;
     private JamParser.Code code;

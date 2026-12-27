@@ -58,7 +58,6 @@ public final class CardService extends Service {
     private ClusterPageReader page;
     private ButtonRecorder buttons;
     private HeadUnitBubbles bubbles;
-    private ClimateScreen climate;
     private boolean destroyed, reading, cardActive;
     private SongReader songs;
     private VehicleRangeReader range;
@@ -106,7 +105,6 @@ public final class CardService extends Service {
         bubbles = new HeadUnitBubbles(this, navigation::hold);
         // A ban left behind by an earlier crash would keep the factory bar off.
         bubbles.recover();
-        climate = new ClimateScreen(this, covered -> bubbles.climate(covered));
         readerThread = new HandlerThread("card-data");
         readerThread.start();
         reader = new Handler(readerThread.getLooper());
@@ -135,7 +133,6 @@ public final class CardService extends Service {
         hide();
         navigation.stop();
         jam.setEnabled(false);
-        climate.stop();
         bubbles.stop();
         ignition.stop();
         songs.stop();
@@ -177,7 +174,6 @@ public final class CardService extends Service {
         jam.setEnabled(showJam);
         trackIgnition(state);
         bubbles.update(CardSettings.bubbles(this) && state > 0);
-        climate.update(CardSettings.climate(this) && state > 0);
         startup.wireless(wireless && state > 0 && !WifiTest.isRunning(this));
         if (state == 0) MainActivity.closeIfOpen();
         // Only live wheel feedback needs the extra logcat process. Diagnostics has its own reader.
