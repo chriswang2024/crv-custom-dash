@@ -53,6 +53,14 @@ final class Updater {
 
     /** Returns false, and does nothing, if an update is already under way. */
     static synchronized boolean start(Context context, boolean automatic, Done done) {
+        return start(context, automatic, null, done);
+    }
+
+    static synchronized boolean switchTo(Context context, UpdateChannel target) {
+        return start(context, false, target, null);
+    }
+
+    private static boolean start(Context context, boolean automatic, UpdateChannel target, Done done) {
         if (isBusy()) return false;
         running = true;
         installStarted = 0;
@@ -61,7 +69,7 @@ final class Updater {
         new Thread(() -> {
             boolean[] reached = new boolean[1];
             try {
-                update(app, automatic, reached);
+                update(app, automatic, target, reached);
             } catch (UnknownHostException error) {
                 fail("no internet connection");
             } catch (IOException | RuntimeException error) {
@@ -99,21 +107,26 @@ final class Updater {
         message = "Update failed: " + reason + ". The app was not changed.";
     }
 
-    private static void update(Context context, boolean automatic, boolean[] reached) throws IOException {
+    private static void update(Context context, boolean automatic, UpdateChannel target, boolean[] reached)
+            throws IOException {
         File folder = folder(context);
         if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("no space for the download");
-        SecureConnection web = connect(context);
-        UpdateInfo latest = latest(web);
-        reached[0] = true;
         PackageInfo current = installed(context);
-        if (latest.version <= current.versionCode) {
+        UpdateChannel installed = UpdateChannel.installed(current.versionName);
+        boolean switching = target != null && target != installed;
+        UpdateChannel channel = switching ? target : installed;
+        SecureConnection web = connect(context);
+        UpdateInfo latest = latest(web, channel);
+        reached[0] = true;
+        if (!channel.shouldInstall(latest, current.versionCode, installed, switching)) {
             message = "Version " + current.versionName + " is the latest.";
             return;
         }
 
         File apk = new File(folder, "update.apk");
         // The release is named by its version, so the APK cannot come from a newer one than its description.
-        download(web.open(RELEASES + "download/build-" + latest.version + "/custom-dash.apk"), latest, apk);
+        download(web.open(RELEASES + "download/" + channel.releasePrefix + latest.version + "/custom-dash.apk"),
+                latest, apk);
         check(context, apk, latest);
         keepFont(context);
 
@@ -124,8 +137,10 @@ final class Updater {
         installStarted = SystemClock.elapsedRealtime();
         try {
             // In a session of its own, like WifiTest, so that it outlives this app.
+            String mode = automatic ? " auto" : " manual";
+            String downgrade = switching && latest.version < current.versionCode ? " downgrade" : "";
             new ProcessBuilder("/system/xbin/su", "-c", "/system/xbin/busybox setsid /system/bin/sh "
-                    + script.getAbsolutePath() + " " + folder.getAbsolutePath() + (automatic ? " auto" : "")
+                    + script.getAbsolutePath() + " " + folder.getAbsolutePath() + mode + downgrade
                     + " </dev/null >/dev/null 2>&1 &")
                     .start();
         } catch (IOException error) {
@@ -141,9 +156,10 @@ final class Updater {
     }
 
     /** The newest release's description. Throws if GitHub cannot be reached or the description is unusable. */
-    static UpdateInfo latest(SecureConnection web) throws IOException {
-        UpdateInfo latest = UpdateInfo.parse(text(web.open(RELEASES + "latest/download/update.txt")));
-        if (latest == null) throw new IOException("the release details are incomplete");
+    static UpdateInfo latest(SecureConnection web, UpdateChannel channel) throws IOException {
+        UpdateInfo latest = UpdateInfo.parse(text(web.open(RELEASES + channel.manifestPath)));
+        if (latest == null || latest.channel != channel) throw new IOException("the " + channel.id
+                + " release details are invalid");
         return latest;
     }
 
@@ -189,7 +205,7 @@ final class Updater {
         PackageInfo update = packages.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNATURES);
         String problem = null;
         if (update == null || !context.getPackageName().equals(update.packageName)
-                || update.versionCode != latest.version) {
+                || update.versionCode != latest.version || !latest.name.equals(update.versionName)) {
             problem = "the download is not this app";
         } else {
             try {

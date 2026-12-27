@@ -3,6 +3,8 @@ param(
     [string]$JavaHome,
     [string]$BuildToolsVersion = '35.0.0',
     [int]$CompileSdk = 34,
+    [ValidateSet('beta', 'civic-alpha')]
+    [string]$Channel,
     # Leave out the files in local/assets, to build exactly what the repository contains.
     [switch]$NoLocalAssets
 )
@@ -81,8 +83,12 @@ $versionCode = 1
 if ((Test-Path -LiteralPath (Join-Path $PSScriptRoot '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
     $commits = & git -C $PSScriptRoot rev-list --count HEAD
     if ($LASTEXITCODE -eq 0) { $versionCode = [int]$commits }
+    if (-not $Channel -and ((& git -C $PSScriptRoot branch --show-current) -eq 'civic-alpha')) {
+        $Channel = 'civic-alpha'
+    }
 }
 $versionName = "0.1.$versionCode"
+if ($Channel -eq 'civic-alpha') { $versionName += '-civic-alpha' }
 
 # Conscrypt gives Android 4.2 the encryption that GitHub requires. It is downloaded once and checked.
 $conscryptVersion = '2.5.3'

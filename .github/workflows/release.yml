@@ -7,17 +7,18 @@ name: Release
 
 on:
   push:
-    branches: [main]
+    branches: [beta, civic-alpha]
     paths: ['src/**', 'build.ps1', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
   contents: write
 
-concurrency: release
+concurrency: release-${{ github.ref_name }}
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/civic-alpha'
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -56,7 +57,7 @@ jobs:
           base64 -d <<< "$SIGNING_KEY" > build/custom-dash-test.jks
           tools="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$tools" "platforms;android-34" "build-tools;35.0.0" > /dev/null || true
-          pwsh -NoProfile -File ./build.ps1 -NoLocalAssets
+          pwsh -NoProfile -File ./build.ps1 -NoLocalAssets -Channel "$GITHUB_REF_NAME"
           rm build/custom-dash-test.jks
 
       - name: Publish
@@ -64,13 +65,36 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(git rev-list --count HEAD)
+          channel="$GITHUB_REF_NAME"
+          name="0.1.$version"
+          tag="build-$version"
+          flags=(--latest)
+          if [ "$channel" = civic-alpha ]; then
+            name="$name-civic-alpha"
+            tag="civic-alpha-build-$version"
+            flags=(--prerelease --latest=false)
+          fi
           cd build
           {
             echo "version=$version"
-            echo "name=0.1.$version"
+            echo "name=$name"
+            echo "channel=$channel"
             echo "size=$(stat -c %s custom-dash.apk)"
             echo "sha256=$(sha256sum custom-dash.apk | cut -d ' ' -f 1)"
           } > update.txt
           cat update.txt
-          gh release create "build-$version" custom-dash.apk update.txt --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "0.1.$version" --notes "$(git log -1 --format=%s)"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" custom-dash.apk update.txt --target "$GITHUB_SHA" \
+              --title "$name" --notes "$(git log -1 --format=%s)" "${flags[@]}"
+          fi
+          if [ "$channel" = civic-alpha ]; then
+            # The pointer is updated only after the versioned release is available.
+            gh release download "$tag" -p update.txt -D "$RUNNER_TEMP"
+            if gh release view civic-alpha >/dev/null 2>&1; then
+              gh release upload civic-alpha "$RUNNER_TEMP/update.txt" --clobber
+            else
+              gh release create civic-alpha "$RUNNER_TEMP/update.txt" --target "$GITHUB_SHA" \
+                --title "Civic Alpha update channel" --notes "Dashi uses this release to find the current Civic Alpha build." \
+                --prerelease --latest=false
+            fi
+          fi

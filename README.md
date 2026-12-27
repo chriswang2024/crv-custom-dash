@@ -137,7 +137,7 @@ Dashi keeps a rolling log of up to 20 MB in `/sdcard/crv-dash/logs` on the head 
 
 ## Updates
 
-Each push to `main` that changes the app builds a new [release](https://github.com/chriswang2024/crv-custom-dash/releases). Connect the head unit to Wi-Fi and tap **Update now** in Dashi to install the latest release. This needs root access.
+Each push to `beta` that changes the app builds a new [release](https://github.com/chriswang2024/crv-custom-dash/releases). The `civic-alpha` branch publishes experimental Civic builds as prereleases. Connect the head unit to Wi-Fi and tap **Update now** to install the latest build on your current channel. Use **Switch to civic-alpha** or **Switch to beta** in **Updates** to install the other channel and keep your settings. This needs root access.
 
 With **Update automatically** on, Dashi checks about 30 seconds after the car starts and retries once a minute if it can't reach GitHub, up to 10 attempts. It waits at least 10 minutes between successful checks and defers while experimental wireless CarPlay is active. Installing an update briefly restarts the cluster card. Your settings are kept: a toggle that was on or off stays that way after an update. Automatic updates are off by default.
 

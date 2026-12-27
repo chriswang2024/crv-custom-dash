@@ -8,18 +8,20 @@ final class UpdateInfo {
     final String name;
     final int size;
     final String sha256;
+    final UpdateChannel channel;
 
-    private UpdateInfo(int version, String name, int size, String sha256) {
+    private UpdateInfo(int version, String name, int size, String sha256, UpdateChannel channel) {
         this.version = version;
         this.name = name;
         this.size = size;
         this.sha256 = sha256;
+        this.channel = channel;
     }
 
     /** Returns null unless every field is present and sensible. */
     static UpdateInfo parse(String text) {
         int version = 0, size = 0;
-        String name = "", sha256 = "";
+        String name = "", sha256 = "", channelId = UpdateChannel.BETA.id;
         try {
             for (String line : text.split("\n")) {
                 int equals = line.indexOf('=');
@@ -30,14 +32,17 @@ final class UpdateInfo {
                     case "name": name = value; break;
                     case "size": size = Integer.parseInt(value); break;
                     case "sha256": sha256 = value.toLowerCase(java.util.Locale.US); break;
+                    case "channel": channelId = value; break;
                     default: break;
                 }
             }
         } catch (NumberFormatException broken) {
             return null;
         }
-        boolean valid = version > 0 && size > 0 && size <= MAX_BYTES && name.matches("[0-9.]{1,20}")
+        UpdateChannel channel = UpdateChannel.installed(name);
+        boolean valid = channel.id.equals(channelId) && version > 0 && size > 0 && size <= MAX_BYTES
+                && name.matches("[0-9.]{1,20}" + channel.suffix)
                 && sha256.matches("[0-9a-f]{64}");
-        return valid ? new UpdateInfo(version, name, size, sha256) : null;
+        return valid ? new UpdateInfo(version, name, size, sha256, channel) : null;
     }
 }

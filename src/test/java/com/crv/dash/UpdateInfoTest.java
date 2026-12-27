@@ -17,6 +17,22 @@ public final class UpdateInfoTest {
         check(UpdateInfo.parse(good.replace(SUM, SUM.substring(1))) == null, "short checksum");
         check(UpdateInfo.parse(good.replace("size=5000000", "size=999999999")) == null, "oversized download");
         check(UpdateInfo.parse(good.replace("0.1.12", "../x")) == null, "odd name");
+        check(info.channel == UpdateChannel.BETA, "legacy releases are beta");
+        String alphaText = good.replace("0.1.12", "0.1.12-civic-alpha") + "channel=civic-alpha\n";
+        UpdateInfo alpha = UpdateInfo.parse(alphaText);
+        check(alpha != null && alpha.channel == UpdateChannel.CIVIC_ALPHA, "Civic release");
+        check(UpdateInfo.parse(alphaText.replace("channel=civic-alpha", "channel=beta")) == null,
+                "name and channel must agree");
+        check(!UpdateChannel.CIVIC_ALPHA.shouldInstall(alpha, 10, UpdateChannel.BETA, false),
+                "normal updates stay on their channel");
+        check(UpdateChannel.CIVIC_ALPHA.shouldInstall(alpha, 13, UpdateChannel.BETA, true),
+                "explicit switch can use an older release");
+        check(UpdateChannel.BETA.shouldInstall(info, 12, UpdateChannel.CIVIC_ALPHA, true),
+                "explicit switch can use an equal version code");
+        check(!UpdateChannel.CIVIC_ALPHA.shouldInstall(alpha, 13, UpdateChannel.CIVIC_ALPHA, false),
+                "routine updates cannot downgrade");
+        check(!UpdateChannel.BETA.shouldInstall(alpha, 10, UpdateChannel.BETA, false),
+                "release from the wrong channel is rejected");
         System.out.println("UpdateInfo checks passed");
     }
 

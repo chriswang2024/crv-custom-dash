@@ -68,6 +68,7 @@ public final class MainActivity extends Activity {
     private TextView status;
     private TextView updateText;
     private TextView updateButton;
+    private TextView channelButton;
     private final Runnable followSettings = new Runnable() {
         @Override public void run() {
             if (showingSetup) setup.refresh();
@@ -356,6 +357,9 @@ public final class MainActivity extends Activity {
     private View updatesCard() {
         LinearLayout card = ui.card();
         card.addView(ui.label("Updates"));
+        UpdateChannel channel = UpdateChannel.installed(Updater.installedName(this));
+        UpdateChannel other = channel.other();
+        card.addView(ui.text("Channel · " + channel.id, 14, Ui.MUTED));
         updateText = ui.text("", 17, Ui.TEXT);
         card.addView(updateText);
         updateButton = ui.button("Update now", true, v -> {
@@ -363,6 +367,20 @@ public final class MainActivity extends Activity {
             refreshSettings();
         });
         card.addView(updateButton, ui.spaced(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 14, 0, 6));
+        channelButton = ui.button("Switch to " + other.id, false, v -> new AlertDialog.Builder(this)
+                .setTitle("Switch to " + other.id + "?")
+                .setMessage(other == UpdateChannel.CIVIC_ALPHA
+                        ? "Install the experimental Civic build. You can switch back to beta here."
+                        : "Install the latest beta release. Your saved settings will carry over.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Switch", (dialog, which) -> {
+                    if (!WifiTest.isRunning(this) && !StartupControl.wirelessBusy() && !RangeInstaller.isBusy()) {
+                        Updater.switchTo(this, other);
+                        refreshSettings();
+                    }
+                }).show());
+        card.addView(channelButton, ui.spaced(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 6));
         card.addView(ui.divider());
         autoRow = ui.toggle("Update automatically", CardSettings.autoUpdate(this));
         autoRow.setHint("Turn on to allow Dashi to check for updates each time the car starts.");
@@ -444,7 +462,9 @@ public final class MainActivity extends Activity {
         Ui.setTextIfChanged(logsText, (CardSettings.diagnostics(this) ? "Status: Logging is on. "
                 : "Status: Logging is off. ") + LogRecorder.summary());
         // Installing closes the app, which would interrupt these.
-        Ui.enable(updateButton, !Updater.isBusy() && !testing && !StartupControl.wirelessBusy() && !rangeBusy);
+        boolean canUpdate = !Updater.isBusy() && !testing && !StartupControl.wirelessBusy() && !rangeBusy;
+        Ui.enable(updateButton, canUpdate);
+        Ui.enable(channelButton, canUpdate);
 
         boolean card = CardSettings.isEnabled(this);
         feedbackRow.setEnabled(card && StartupControl.hasFeedback());

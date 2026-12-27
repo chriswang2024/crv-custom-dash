@@ -259,9 +259,9 @@ final class SetupCheck {
     private static void checkInternet(Context context) {
         ITEMS[INTERNET].state = RUNNING;
         try {
-            UpdateInfo latest = Updater.latest(Updater.connect(context));
-            int mine = Updater.installedVersion(context);
             String name = Updater.installedName(context);
+            UpdateInfo latest = Updater.latest(Updater.connect(context), UpdateChannel.installed(name));
+            int mine = Updater.installedVersion(context);
             if (latest.version > mine) set(INTERNET, OK, "Reachable · update " + latest.name + " ready", "");
             else set(INTERNET, OK, "Reachable · version " + name, "");
         } catch (UnknownHostException offline) {
