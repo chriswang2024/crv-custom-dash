@@ -33,9 +33,13 @@ $B mkdir -p "$D" || exit 1
 exec 9>>"$D/lock"
 $B flock -x 8 8>&9 || exit 1
 
+bound_to() {
+    [ -f "$1" ] &&
+        [ "$($B stat -c %d:%i "$RECEIVER")" = "$($B stat -c %d:%i "$1")" ]
+}
+
 ours() {
-    [ -f "$D/wrapper.sh" ] &&
-        [ "$($B stat -c %d:%i "$RECEIVER")" = "$($B stat -c %d:%i "$D/wrapper.sh")" ]
+    bound_to "$D/launcher" || bound_to "$D/wrapper.sh"
 }
 
 mounted() {
@@ -43,14 +47,26 @@ mounted() {
 }
 
 carplay_connected() {
+    local bus
+    # During USB negotiation the iPhone can be present before usb0 comes up.
+    for bus in /sys/devices/platform/tegra-ehci.0/usb*; do
+        [ -d "$bus" ] || continue
+        $B grep -qix 05ac "/sys/bus/usb/devices/${bus##*/usb}-1/idVendor" 2>/dev/null && return 0
+    done
     [ "$($B cat /sys/class/net/usb0/carrier 2>/dev/null)" = 1 ] ||
         $B awk '$2 ~ /:1B58$/ && $4 == "01" {found=1} END {exit !found}' /proc/net/tcp /proc/net/tcp6
+}
+
+defer_if_busy() {
+    if carplay_connected || [ "$(getprop sys.hmi_service_keyoff)" = 1 ]; then echo unplug; exit 0; fi
 }
 
 receiver_ready() {
     local pid inode
     inode=$($B stat -c %i "$D/libcrv_loudness.so") || return 1
     for pid in $($B pidof jmcs); do
+        # The old shell wrapper can still be running after an app upgrade.
+        [ "$($B tr '\000' '\n' < "/proc/$pid/cmdline" | $B head -n 1)" = "$RECEIVER" ] || continue
         if $B awk -v inode="$inode" '$5 == inode && $6 ~ /\/libcrv_loudness\.so$/ {found=1}
                 END {exit !found}' "/proc/$pid/maps"; then
             $B awk '$2 ~ /:1B58$/ && $4 == "0A" {found=1} END {exit !found}' /proc/net/tcp /proc/net/tcp6
@@ -70,31 +86,43 @@ fi
 
 if [ ! -f "$CONTROL" ]; then echo off; exit 0; fi
 if ! ours && mounted; then echo busy; exit 0; fi
-if $B cmp "$ASSETS/libcrv_loudness.so" "$D/libcrv_loudness.so" >/dev/null 2>&1 && receiver_ready; then
+if ! bound_to "$D/wrapper.sh" && $B cmp "$ASSETS/launcher" "$D/launcher" >/dev/null 2>&1 &&
+        $B cmp "$ASSETS/libcrv_loudness.so" "$D/libcrv_loudness.so" >/dev/null 2>&1 && receiver_ready; then
     # Turning the switch off removes the mount, but the running receiver can still be reused.
     if ! ours; then
         if mounted; then echo busy; exit 0; fi
-        $B mount -o bind "$D/wrapper.sh" "$RECEIVER" || exit 1
+        $B mount -o bind "$D/launcher" "$RECEIVER" || exit 1
     fi
     echo ready
     exit 0
 fi
-if carplay_connected || [ "$(getprop sys.hmi_service_keyoff)" = 1 ]; then echo unplug; exit 0; fi
+defer_if_busy
 
+# Unmount our previous version before replacing its inode. A bind mount keeps
+# pointing at the old file even after a rename.
+if ours; then
+    if ! bound_to "$D/launcher" || ! $B cmp "$ASSETS/launcher" "$D/launcher"; then
+        $B umount "$RECEIVER" || exit 1
+    fi
+fi
 if ! ours; then
+    if mounted; then echo busy; exit 0; fi
     actual=$($B sha256sum "$RECEIVER")
     if [ "${actual%% *}" != "$EXPECTED" ]; then echo unsupported; exit 0; fi
-    $B cp "$RECEIVER" "$D/jmcs" && $B cmp "$RECEIVER" "$D/jmcs" || exit 1
-    $B cp "$ASSETS/wrapper.sh" "$D/wrapper.sh" || exit 1
+    # The old receiver may still be executing the copy during migration.
+    $B cp "$RECEIVER" "$D/jmcs.next" && $B cmp "$RECEIVER" "$D/jmcs.next" &&
+        chmod 755 "$D/jmcs.next" && $B mv -f "$D/jmcs.next" "$D/jmcs" || exit 1
+    $B cp "$ASSETS/launcher" "$D/launcher.next" &&
+        chmod 755 "$D/launcher.next" && $B mv -f "$D/launcher.next" "$D/launcher" || exit 1
 fi
 $B cp "$ASSETS/libcrv_loudness.so" "$D/libcrv_loudness.next" &&
     $B mv -f "$D/libcrv_loudness.next" "$D/libcrv_loudness.so" &&
-    chmod 755 "$D/jmcs" "$D/wrapper.sh" "$D/libcrv_loudness.so" || exit 1
+    chmod 755 "$D/libcrv_loudness.so" || exit 1
 if [ ! -f "$CONTROL" ]; then echo off; exit 0; fi
-if carplay_connected; then echo unplug; exit 0; fi
+defer_if_busy
 if ! ours; then
     if mounted; then echo busy; exit 0; fi
-    $B mount -o bind "$D/wrapper.sh" "$RECEIVER" || exit 1
+    $B mount -o bind "$D/launcher" "$RECEIVER" || exit 1
 fi
 if receiver_ready; then echo ready; exit 0; fi
 
@@ -106,7 +134,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10; do
     sleep 1
 done
 
-# An unsupported or failed receiver must not strand CarPlay on the wrapper.
+# An unsupported or failed receiver must not strand CarPlay on the launcher.
 if ours && $B umount "$RECEIVER"; then
     stop jmcs
     sleep 1

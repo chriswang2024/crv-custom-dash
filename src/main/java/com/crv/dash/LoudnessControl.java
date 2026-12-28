@@ -20,7 +20,7 @@ import java.util.concurrent.ExecutorService;
 final class LoudnessControl {
     static final int LOW = 1, MED = 2, HIGH = 3;
     private static final String TAG = "CrvLoudness";
-    private static final String[] ASSETS = {"setup.sh", "wrapper.sh", "libcrv_loudness.so"};
+    private static final String[] ASSETS = {"setup.sh", "launcher", "libcrv_loudness.so"};
     private static final Executor SETUP = Executors.newSingleThreadExecutor();
     private static volatile String status = "off";
     private static volatile boolean ownsOrStarting;
@@ -31,7 +31,7 @@ final class LoudnessControl {
     private final File control;
     private final File assets;
     private final Runnable readVolume = this::sample;
-    private boolean unpacked, applying, reading, closed, needsCleanup;
+    private boolean unpacked, applying, reading, closed, needsCleanup, paused;
     private int preset = -1, lastVolume = -1, generation, writtenPreset, writtenVolume;
     private long nextSetup, renewControl;
 
@@ -52,8 +52,12 @@ final class LoudnessControl {
 
     static String status() { return status; }
 
-    void update(int requested) {
+    void update(int requested, boolean powered) {
         if (closed || !supported()) return;
+        // Honda restarts jmcs at key-off. Keep the launcher mounted so the
+        // first USB handshake on wake doesn't race a second receiver restart.
+        paused = requested != 0 && !powered;
+        if (paused) requested = 0;
         if (preset != requested) {
             generation++;
             preset = requested;
@@ -62,6 +66,7 @@ final class LoudnessControl {
             publish();
             if (preset != 0) main.post(readVolume);
         }
+        if (paused) return;
         long now = SystemClock.elapsedRealtime();
         if (applying || now < nextSetup) return;
         if (preset != 0) {
@@ -137,10 +142,11 @@ final class LoudnessControl {
                     ownsOrStarting = needsCleanup;
                 }
                 else if ("busy".equals(result) || "unsupported".equals(result)) ownsOrStarting = false;
+                if (paused && !closed) return;
                 if ((!enable && preset != 0 && !closed) || (enable && (preset == 0 || closed))) {
                     nextSetup = 0;
                     if (closed) sync(false);
-                    else update(preset);
+                    else update(preset, true);
                 }
             });
         });

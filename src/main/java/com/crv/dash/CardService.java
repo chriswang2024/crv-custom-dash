@@ -177,14 +177,14 @@ public final class CardService extends Service {
         jam.setEnabled(showJam);
         trackIgnition(state);
         bubbles.update(CardSettings.bubbles(this) && state > 0);
-        boolean compensate = state > 0 && !wireless && LoudnessControl.supported() && CardSettings.loudness(this);
+        boolean compensate = !wireless && LoudnessControl.supported() && CardSettings.loudness(this);
         boolean wantsAudio = state > 0 && (card || compensate);
         if (wantsAudio != audioRequested) {
             audioRequested = wantsAudio;
             if (wantsAudio) songs.start();
             else songs.stop();
         }
-        loudness.update(compensate ? CardSettings.loudnessPreset(this) : 0);
+        loudness.update(compensate ? CardSettings.loudnessPreset(this) : 0, state > 0);
         startup.wireless(wireless && state > 0 && !LoudnessControl.blocksWireless() && !WifiTest.isRunning(this));
         if (state == 0) MainActivity.closeIfOpen();
         // Only live wheel feedback needs the extra logcat process. Diagnostics has its own reader.
