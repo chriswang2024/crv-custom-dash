@@ -29,8 +29,6 @@ Select the **Navigation** page on the instrument cluster to see your next Apple 
 
 ## Quality of Life Improvements
 
-Under **Head unit**, you can enable climate and volume bubbles and enlarge Spotify Jam codes. The bubbles are experimental and off by default. Vehicle range is under **Instrument cluster**.
-
 <table>
   <tr>
     <td width="58%"><img src="docs/media/draft/climate-bubbles.gif" alt="Temperature, fan speed and volume bubbles appear along the bottom of the CarPlay app grid."></td>
@@ -45,6 +43,8 @@ Under **Head unit**, you can enable climate and volume bubbles and enlarge Spoti
     <td><b>Vehicle range</b><br><br>Shows your distance to empty in the bottom left of the instrument cluster, beside the outside temperature.</td>
   </tr>
 </table>
+
+**Dynamic Loudness Compensation** adds bass to wired CarPlay at low volumes on the tested CR-V head unit. Choose **Low**, **Med**, or **High**.
 
 ## Settings and setup check
 
@@ -63,7 +63,9 @@ requirements, the installer, what to expect and the risks before you try it.
 
 ## Safety
 
-Dashi draws over parts of the factory display. Brake Hold, Auto Engine Start/Stop Off, and Door Open messages have appeared over the instrument cluster card in testing. Collision warnings are unverified. Test only while parked, and use the factory instruments for driving information.
+Dashi draws over parts of the factory display. **It is possible that certain factory messages may not appear over Dashi.** I've personally seen Brake Hold, Auto Engine Start/Stop Off, and Door Open messages have appear over Dashi in the instrument cluster while testing. I haven't tested Forward Collision Warnings (mostly because I'm not trying to crash).
+
+It's unlikely that Dashi will cause damage or brick your head unit.
 
 ## Requirements
 
@@ -115,17 +117,29 @@ Use **Show demo** to preview the instrument cluster card without CarPlay, or **C
 
 To show your distance to empty, park, then tap **Install range reader** under **Instrument cluster** and turn on **Show vehicle range**. Dashi displays Honda’s distance-to-empty estimate to the left of the outside temperature, in the car’s units, and hides it when the reading is unavailable.
 
-Honda only gives the range to system apps, so the reader is a small one that Dashi adds to the head unit's system partition. It is **experimental**, has been tested on one 2022 CR-V, and writing to the system partition carries some risk. It is granted Honda's permission to read and write vehicle data, but it only reads the range and only answers Dashi ([source](src/reader/)). Tap **Uninstall range reader** to remove it. Do this before uninstalling Dashi, or the reader stays on the head unit.
+Honda only gives the range to system apps, so the reader is a small one that Dashi adds to the head unit's system partition. It is **experimental** and writing to the system partition carries some risk. Tap **Uninstall range reader** to remove it. Do this before uninstalling Dashi, or the reader stays on the head unit.
 
 ## Diagnostic logs
 
-Dashi keeps a rolling log of up to 20 MB in `/sdcard/crv-dash/logs` on the head unit, so that a problem such as a failed wireless connection can be looked into after it happens. It records timings and states from the CarPlay, Bluetooth and Wi-Fi software, not the audio or your music. Bluetooth addresses, phone names and Wi-Fi names are masked as they are written, and lines that could hold a password or a song title are dropped. Nothing leaves the head unit unless you copy the files off and send them. Look through them before you post them. Turn **Keep diagnostic logs** off in Dashi to stop recording, or tap **Clear logs** to delete them.
+Dashi can keep diagnostic logs of up to 20 MB in `/sdcard/crv-dash/logs` on the head unit to aid with development. Turn **Keep diagnostic logs** off in Dashi to stop recording, or tap **Clear logs** to delete them.
+
+### Civic Diagnostic Tool
+
+**The `civic-alpha` branch is currently in testing for use on the 10th generation Civic.** On `civic-alpha`, park and open **Diagnostics → Diagnostic Tool**. Dashi walks you through an instrument cluster photo, driver and passenger temperature changes, fan speed, volume, media playback, pause and track changes. 
+
+The report includes the Honda model code, display geometry, instrument cluster page and interruptions, header broadcasts, climate control readings and playback counters alongside Dashi’s displayed times. It excludes screenshots, song titles and artist names.
+
+When **Diagnostic report ready** appears, use **Copy report** or run this command from a computer connected to the head unit over ADB. It saves the report in the current folder.
+
+```sh
+adb pull /sdcard/crv-dash/diagnostics/civic-report.txt .
+```
 
 ## Updates
 
 Each push to `beta` that changes the app builds a new [release](https://github.com/chriswang2024/crv-custom-dash/releases). The `civic-alpha` branch publishes experimental Civic builds as prereleases. Connect the head unit to Wi-Fi and tap **Update now** to install the latest build on your current channel. Use **Switch to civic-alpha** or **Switch to beta** in **Updates** to install the other channel and keep your settings. This needs root access.
 
-With **Update automatically** on, Dashi checks about 30 seconds after the car starts and retries once a minute if it can't reach GitHub, up to 10 attempts. It waits at least 10 minutes between successful checks and defers while experimental wireless CarPlay is active. Installing an update briefly restarts the instrument cluster card. Your settings are kept: a toggle that was on or off stays that way after an update. Automatic updates are off by default.
+With **Update automatically** on, Dashi checks about 30 seconds after the car starts and retries once a minute if it can't reach GitHub, up to 10 attempts.
 
 Android only accepts an update signed with the same key as the installed app, so the button works if you installed the APK from a release. If you build your own, change the address in `Updater.java` to your fork and add your signing key as described in `.github/workflows/release.yml`.
 

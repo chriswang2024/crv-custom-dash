@@ -14,6 +14,8 @@ final class CardSettings {
     private static final String PREFERENCES = "crv-dash";
     private static final String KEY_ENABLED = "card_enabled";
     private static final String KEY_WIRELESS = "wireless_carplay";
+    private static final String KEY_LOUDNESS = "dynamic_loudness";
+    private static final String KEY_LOUDNESS_PRESET = "dynamic_loudness_preset";
     private static final String KEY_POPUPS = "dash_feedback";
     private static final String KEY_RANGE = "show_vehicle_range";
     private static final String KEY_BUBBLES = "head_unit_bubbles";
@@ -44,6 +46,26 @@ final class CardSettings {
     static void setWireless(Context context, boolean enabled) {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_WIRELESS, enabled).apply();
+    }
+
+    static boolean loudness(Context context) {
+        return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(KEY_LOUDNESS, false);
+    }
+
+    static void setLoudness(Context context, boolean enabled) {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_LOUDNESS, enabled).apply();
+    }
+
+    static int loudnessPreset(Context context) {
+        int preset = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+                .getInt(KEY_LOUDNESS_PRESET, LoudnessControl.MED);
+        return preset >= LoudnessControl.LOW && preset <= LoudnessControl.HIGH ? preset : LoudnessControl.MED;
+    }
+
+    static void setLoudnessPreset(Context context, int preset) {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_LOUDNESS_PRESET, preset).apply();
     }
 
     static boolean feedback(Context context) {
@@ -149,6 +171,6 @@ final class CardSettings {
 
     static boolean needsService(Context context) {
         return isEnabled(context) || wireless(context) || autoUpdate(context) || bubbles(context)
-                || jamQr(context);
+                || jamQr(context) || (LoudnessControl.supported() && loudness(context));
     }
 }

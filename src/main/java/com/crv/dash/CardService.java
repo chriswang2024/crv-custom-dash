@@ -55,10 +55,11 @@ public final class CardService extends Service {
     private Handler reader;
     private IgnitionReader ignition;
     private StartupControl startup;
+    private LoudnessControl loudness;
     private ClusterPageReader page;
     private ButtonRecorder buttons;
     private HeadUnitBubbles bubbles;
-    private boolean destroyed, reading, cardActive;
+    private boolean destroyed, reading, cardActive, audioRequested;
     private SongReader songs;
     private VehicleRangeReader range;
     private NavReader navigation;
@@ -96,6 +97,7 @@ public final class CardService extends Service {
         ignition = new IgnitionReader(this, () -> main.post(this::reconcile));
         page = new ClusterPageReader(this, this::reconcile);
         songs = new SongReader(this);
+        loudness = new LoudnessControl(this, main, songs);
         range = new VehicleRangeReader(this, this::renderRange);
         jam = new JamOverlay(this, () -> navigation.captureAfterTap());
         navigation = new NavReader(this, card -> {
@@ -127,6 +129,7 @@ public final class CardService extends Service {
     public void onDestroy() {
         destroyed = true;
         main.removeCallbacksAndMessages(null);
+        loudness.close();
         startup.wireless(false);
         startup.feedback(false, false, false);
         page.stop();
@@ -174,7 +177,15 @@ public final class CardService extends Service {
         jam.setEnabled(showJam);
         trackIgnition(state);
         bubbles.update(CardSettings.bubbles(this) && state > 0);
-        startup.wireless(wireless && state > 0 && !WifiTest.isRunning(this));
+        boolean compensate = state > 0 && !wireless && LoudnessControl.supported() && CardSettings.loudness(this);
+        boolean wantsAudio = state > 0 && (card || compensate);
+        if (wantsAudio != audioRequested) {
+            audioRequested = wantsAudio;
+            if (wantsAudio) songs.start();
+            else songs.stop();
+        }
+        loudness.update(compensate ? CardSettings.loudnessPreset(this) : 0);
+        startup.wireless(wireless && state > 0 && !LoudnessControl.blocksWireless() && !WifiTest.isRunning(this));
         if (state == 0) MainActivity.closeIfOpen();
         // Only live wheel feedback needs the extra logcat process. Diagnostics has its own reader.
         if (feedback && state > 0 && buttons == null) {
@@ -192,7 +203,6 @@ public final class CardService extends Service {
             navigation.update(false, showJam);
             if (cardActive) {
                 cardActive = false;
-                songs.stop();
                 ScreenCovers.follow(null);
                 track = null;
             }
@@ -201,7 +211,6 @@ public final class CardService extends Service {
         }
         if (!cardActive) {
             cardActive = true;
-            songs.start();
             page.start();
         }
         if (presentation != null && !presentation.isShowing()) {

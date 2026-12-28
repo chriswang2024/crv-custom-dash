@@ -25,6 +25,8 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -59,6 +61,8 @@ public final class MainActivity extends Activity {
     private ToggleRow rangeRow;
     private TextView rangeButton;
     private ToggleRow wirelessRow;
+    private ToggleRow loudnessRow;
+    private RadioGroup loudnessPresets;
     private ToggleRow autoRow;
     private ToggleRow logsRow;
     private TextView logsText, clearLogsButton;
@@ -220,6 +224,36 @@ public final class MainActivity extends Activity {
             settingsChanged();
         });
         card.addView(ui.divider());
+        if (LoudnessControl.supported()) {
+            loudnessRow = ui.toggle("Dynamic Loudness Compensation", CardSettings.loudness(this));
+            loudnessRow.setListener(checked -> {
+                CardSettings.setLoudness(this, checked);
+                settingsChanged();
+            });
+            card.addView(loudnessRow.view);
+            loudnessPresets = new RadioGroup(this);
+            loudnessPresets.setOrientation(LinearLayout.HORIZONTAL);
+            String[] strengths = {"Low", "Med", "High"};
+            for (int i = 0; i < strengths.length; i++) {
+                RadioButton choice = new RadioButton(this);
+                choice.setId(LoudnessControl.LOW + i);
+                choice.setText(strengths[i]);
+                choice.setTextSize(16);
+                choice.setTextColor(Ui.TEXT);
+                choice.setMinHeight(ui.dp(48));
+                loudnessPresets.addView(choice, new RadioGroup.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            }
+            loudnessPresets.check(CardSettings.loudnessPreset(this));
+            loudnessPresets.setOnCheckedChangeListener((group, preset) -> {
+                if (preset != CardSettings.loudnessPreset(this)) {
+                    CardSettings.setLoudnessPreset(this, preset);
+                    settingsChanged();
+                }
+            });
+            card.addView(loudnessPresets);
+            card.addView(ui.divider());
+        }
         ToggleRow bubblesRow = ui.toggle("Climate and volume bubbles", CardSettings.bubbles(this));
         bubblesRow.setHint("Turn on to enable fan, temperature, and volume changes showing as small bubbles at the "
                 + "bottom of the screen. This disables the factory bar that covers the top of CarPlay whenever a "
@@ -449,6 +483,25 @@ public final class MainActivity extends Activity {
         wirelessRow.setHint("EXPERIMENTAL, WORKING BUT NOT 100% STABLE. Turn on to enable Wireless CarPlay. "
                 + "The standalone hotspot disconnects Wi-Fi ADB. The wireless installer has an option to keep home Wi-Fi.\n"
                 + "Status: " + wirelessStatus);
+
+        if (loudnessRow != null) {
+            boolean loudness = CardSettings.loudness(this);
+            loudnessPresets.setVisibility(loudness ? View.VISIBLE : View.GONE);
+            loudnessRow.setChecked(loudness);
+            String hint = "Adds bass to wired CarPlay at lower volumes.";
+            if (loudness && wireless) hint = "Turn off Wireless CarPlay to use this with USB.";
+            else if (loudness) {
+                switch (LoudnessControl.status()) {
+                    case "ready": break;
+                    case "unplug": hint = "Unplug the iPhone once to prepare the receiver."; break;
+                    case "busy": hint = "Restore the factory receiver in the loudness comparison panel first."; break;
+                    case "unsupported": hint = "The factory receiver build differs from the tested version."; break;
+                    case "error": hint = "Could not prepare the receiver. Check root access, then toggle again."; break;
+                    default: hint = "Preparing the wired CarPlay receiver."; break;
+                }
+            }
+            loudnessRow.setHint(hint);
+        }
 
         Ui.setTextIfChanged(updateText, Updater.status(this));
         Ui.setTextIfChanged(logsText, (CardSettings.diagnostics(this) ? "Status: Logging is on. "

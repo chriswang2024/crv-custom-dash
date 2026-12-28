@@ -87,6 +87,18 @@ final class SongReader {
         return audio != null;
     }
 
+    /** Read the main media volume, even while Siri or a navigation prompt owns the current volume. */
+    int mediaVolume() {
+        AudioService service = audio;
+        if (service == null || service.volume == null) return -1;
+        try {
+            int level = (Integer) service.volume.invoke(service.remote, 0);
+            return audio == service && level >= 0 && level <= 40 ? level : -1;
+        } catch (IllegalAccessException | InvocationTargetException | RuntimeException | LinkageError error) {
+            return -1;
+        }
+    }
+
     /** Poll from one background thread. Returns null when playback metadata is unavailable. */
     Song read() {
         AudioService service = audio;
@@ -159,6 +171,7 @@ final class SongReader {
     private static final class AudioService {
         private final Object remote;
         private final Method currentSource;
+        private final Method volume;
         private final Method playStatus;
         private final Method displayData;
         private final Method dataPayload;
@@ -176,6 +189,13 @@ final class SongReader {
             Class<?> stubType = Class.forName(SERVICE_INTERFACE + "$Stub");
             remote = stubType.getMethod("asInterface", IBinder.class).invoke(null, binder);
             currentSource = serviceType.getMethod("getCurrentSource");
+            Method volumeMethod;
+            try {
+                volumeMethod = serviceType.getMethod("getVolume", int.class);
+            } catch (NoSuchMethodException unavailable) {
+                volumeMethod = null;
+            }
+            volume = volumeMethod;
             playStatus = serviceType.getMethod("getPlayStatus", int.class);
             displayData = serviceType.getMethod("getDisplayData", int.class);
             dataPayload = displayData.getReturnType().getMethod("getData");
