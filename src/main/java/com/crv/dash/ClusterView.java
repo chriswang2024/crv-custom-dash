@@ -172,6 +172,10 @@ final class ClusterView extends View {
                 + " position=" + progress.positionText() + " duration=" + progress.durationText();
     }
 
+    boolean hasLiveSplit() {
+        return isShown() && navigation != null && shownSong != null;
+    }
+
     @Override
     protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
@@ -423,7 +427,7 @@ final class ClusterView extends View {
         for (int x = 125; x < PAGE_COVER.right; x += 50) {
             String label = String.valueOf(x);
             canvas.drawText(label, x, 29, calibration);
-            canvas.drawText(label, x, 223, calibration);
+            canvas.drawText(label, x, 200, calibration);
         }
         canvas.restore();
     }

@@ -123,9 +123,9 @@ Dashi keeps a rolling log of up to 20 MB in `/sdcard/crv-dash/logs` on the head 
 
 ### Civic Diagnostic Tool
 
-On `civic-alpha`, park and open **Diagnostics → Diagnostic Tool**. Dashi walks you through an instrument cluster photo, driver and passenger temperature changes, fan speed, volume, media playback, pause and track changes. Tap **Start step** before each action. Skip controls your trim lacks. If a step takes you to CarPlay, reopen Dashi and tap **Diagnostic Tool** again to continue.
+On `civic-alpha`, park and open **Diagnostics → Diagnostic Tool**. The checks cover driver temperature and fan bubbles, steering wheel and head unit volume, CarPlay playback, and an optional photo of the live instrument cluster. Tap **Start** and follow the prompts. You can skip a check or retry it after seeing the result. If you leave Dashi to open CarPlay, reopen **Diagnostic Tool** to see the result.
 
-The report includes the Honda model code, display geometry, instrument cluster page and interruptions, header broadcasts, climate control readings and playback counters alongside Dashi’s displayed times. It excludes screenshots, song titles and artist names. The guided report works even with **Keep diagnostic logs** off.
+The report includes the Honda model code, display geometry, cluster page and interruptions, climate and volume readings, and playback counters alongside Dashi’s displayed times. During playback, the report uses track numbers that count changes within each capture. When **Keep diagnostic logs** is on, the report also includes a short excerpt of page, volume and skip events from the rolling recorder. The report excludes screenshots, song titles and artist names.
 
 When **Diagnostic report ready** appears, use **Copy report** or run this command from a computer connected to the head unit over ADB. It saves the report in the current folder.
 
@@ -133,7 +133,7 @@ When **Diagnostic report ready** appears, use **Copy report** or run this comman
 adb pull /sdcard/crv-dash/diagnostics/civic-report.txt .
 ```
 
-Send the report and a photo of the entire instrument cluster. Dashi fits the card automatically. The numbered marks in the diagnostic demo help identify where the physical gauge trims the Android output.
+Send the report and, if you took one, a photo of the entire instrument cluster with live directions and music. The photo check also offers a calibration demo with numbered marks for investigating clipping.
 
 For additional troubleshooting, enable **Keep diagnostic logs** before the test. After the last step, wait a few seconds for buffered lines to flush. You can then copy the rolling logs into one file. Search for `CrvDiagnostic` to match steps with the report. Review this file before sharing, especially older entries that may include device identifiers.
 

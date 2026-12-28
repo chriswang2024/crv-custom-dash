@@ -95,14 +95,30 @@ final class SongReader {
         return audio != null;
     }
 
-    /** Samples the factory timing interface without asking it for titles, artists or artwork. */
-    String timingDiagnostic() {
+    DiagnosticSample diagnostic(boolean volumeOnly) {
         AudioService service = audio;
-        if (service == null) return "factory audio service " + connectionState;
+        if (service == null) return new DiagnosticSample("factory audio service " + connectionState, -1, -1, -1, 0);
         try {
-            return service.timingDiagnostic();
+            return volumeOnly ? service.volumeDiagnostic() : service.timingDiagnostic();
         } catch (IllegalAccessException | InvocationTargetException | RuntimeException | LinkageError error) {
-            return "factory audio read failed " + error.getClass().getSimpleName();
+            return new DiagnosticSample("factory audio read failed " + error.getClass().getSimpleName(), -1, -1, -1, 0);
+        }
+    }
+
+    static final class DiagnosticSample {
+        final String detail;
+        final int volume, source, status, track;
+
+        DiagnosticSample(String detail, int volume, int source, int status, int track) {
+            this.detail = detail;
+            this.volume = volume;
+            this.source = source;
+            this.status = status;
+            this.track = track;
+        }
+
+        boolean playing() {
+            return status == PLAY_STARTED || status == PLAY_RESUMED;
         }
     }
 
@@ -176,6 +192,7 @@ final class SongReader {
     }
 
     private static final class AudioService {
+        private final Class<?> serviceType;
         private final Object remote;
         private final Method currentSource;
         private final Method playStatus;
@@ -183,6 +200,7 @@ final class SongReader {
         private final Method dataPayload;
         private final Method artwork;
         private final TrackMetadata metadata = new TrackMetadata();
+        private int diagnosticTrack;
         private boolean readFailureLogged;
         private Song lastSong;
         private long trackChangedAt;
@@ -191,7 +209,7 @@ final class SongReader {
 
         AudioService(IBinder binder) throws ClassNotFoundException, NoSuchMethodException,
                 IllegalAccessException, InvocationTargetException {
-            Class<?> serviceType = Class.forName(SERVICE_INTERFACE);
+            serviceType = Class.forName(SERVICE_INTERFACE);
             Class<?> stubType = Class.forName(SERVICE_INTERFACE + "$Stub");
             remote = stubType.getMethod("asInterface", IBinder.class).invoke(null, binder);
             currentSource = serviceType.getMethod("getCurrentSource");
@@ -286,31 +304,65 @@ final class SongReader {
             return lastSong;
         }
 
-        private String timingDiagnostic() throws IllegalAccessException, InvocationTargetException {
+        private DiagnosticSample volumeDiagnostic() throws IllegalAccessException, InvocationTargetException {
+            DiagnosticTiming.Reading volume = DiagnosticTiming.read(
+                    serviceType, remote, "getVolume", new Class<?>[] {int.class}, 0);
+            DiagnosticTiming.Reading max = DiagnosticTiming.read(
+                    serviceType, remote, "getVolumeMax", new Class<?>[] {int.class}, 0);
+            int level = volume.value == null ? -1 : volume.value.intValue();
+            int active = (Integer) currentSource.invoke(remote);
+            return new DiagnosticSample("source=" + active + " getVolume(0)=" + volume.detail
+                    + " getVolumeMax(0)=" + max.detail, level, active, -1, 0);
+        }
+
+        private DiagnosticSample timingDiagnostic() throws IllegalAccessException, InvocationTargetException {
             int active = (Integer) currentSource.invoke(remote);
             int source = titleSource(active);
             String line = "active=" + active + " mappedSource=" + source;
-            if (active < 0) return line + " no active source";
+            if (active < 0) return new DiagnosticSample(line + " no active source", -1, active, -1, 0);
             // A new Civic source ID may have usable display data even when the card ignores it.
             int query = source < 0 ? active : source;
             line += hasTiming(source) ? " expected=getCurrentPlayTime," + durationMethod(source)
                     + " unitsPerSecond=" + unitsPerSecond(source) : " timing disabled for source";
+            int status = -1;
             try {
-                int status = (Integer) playStatus.invoke(remote, query);
-                line += " playStatus=" + status + " playing=" + (status == PLAY_STARTED || status == PLAY_RESUMED);
+                status = (Integer) playStatus.invoke(remote, query);
+                line += " playStatus=" + status;
             } catch (IllegalAccessException | InvocationTargetException | RuntimeException error) {
                 line += " playStatus=" + error.getClass().getSimpleName();
             }
+            line += " serviceElapsed=" + DiagnosticTiming.read(serviceType, remote, "getCurrentPlayTime").detail
+                    + " serviceDuration=" + DiagnosticTiming.read(serviceType, remote, "getTotalPlayTime").detail
+                    + "/" + DiagnosticTiming.read(serviceType, remote, "getTotalPlaytime").detail;
+            int track = 0;
             try {
                 Object display = displayData.invoke(remote, query);
-                if (display == null) return line + " display=none";
-                Object payload = dataPayload.invoke(display);
-                if (payload == null) return line + " payload=none";
-                return line + " payload=" + payload.getClass().getSimpleName()
-                        + " counters=" + DiagnosticTiming.describe(payload);
+                Object payload = display == null ? null : dataPayload.invoke(display);
+                if (payload == null) {
+                    line += display == null ? " display=none" : " payload=none";
+                    metadata.clearPending();
+                } else {
+                    Class<?> type = payload.getClass();
+                    String duration = durationMethod(source);
+                    line += " payload=" + type.getSimpleName()
+                            + " payloadElapsed=" + DiagnosticTiming.read(type, payload, "getCurrentPlayTime").detail
+                            + " payloadDuration=" + DiagnosticTiming.read(type, payload, duration).detail
+                            + " extraCounters=" + DiagnosticTiming.describe(payload, "getCurrentPlayTime", duration);
+                    // Only the local sequence number leaves this reader. Track metadata stays in memory.
+                    String title = field(payload, "getTrackName");
+                    if (title != null && (Integer) currentSource.invoke(remote) == active) {
+                        if (metadata.update(active, title, field(payload, "getArtistName"),
+                                field(payload, "getAlbumName"), source == CARPLAY, SystemClock.elapsedRealtime())
+                                == TrackMetadata.Update.CHANGED) diagnosticTrack++;
+                        track = diagnosticTrack;
+                    } else {
+                        metadata.clearPending();
+                    }
+                }
             } catch (IllegalAccessException | InvocationTargetException | RuntimeException error) {
-                return line + " display read failed " + error.getClass().getSimpleName();
+                line += " display read failed " + error.getClass().getSimpleName();
             }
+            return new DiagnosticSample(line + " track=" + track, -1, active, status, track);
         }
 
         private static boolean hasTiming(int source) {

@@ -19,6 +19,13 @@ public final class DiagnosticTimingTest {
                 || !counters.contains("getElapsedTime=unavailable")
                 || counters.contains("private")) throw new AssertionError(counters);
         if (!DiagnosticTiming.describe(new Object()).equals("none")) throw new AssertionError("no counters");
+        Payload payload = new Payload();
+        if (!"missing".equals(DiagnosticTiming.read(Payload.class, payload, "getTotalPlayTime").detail))
+            throw new AssertionError("missing getter");
+        if (!"202000(int)".equals(DiagnosticTiming.read(Payload.class, payload, "getTotalPlaytime").detail))
+            throw new AssertionError("numeric reading");
+        if (DiagnosticTiming.describe(payload, "getCurrentPlayTime").contains("getCurrentPlayTime"))
+            throw new AssertionError("getter already read explicitly");
         System.out.println("Diagnostic timing checks passed");
     }
 }

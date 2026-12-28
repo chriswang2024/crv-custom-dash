@@ -12,6 +12,13 @@ public final class HeaderEventTest {
         HeaderEvent temps = HeaderEvent.parse(new int[] {2, 11}, new String[] {"0", "68", "1", "71"});
         check(temps != null && temps.kind == HeaderEvent.TEMPS && temps.interrupt
                 && "68".equals(temps.passenger) && "71".equals(temps.driver), "passenger is first, driver second");
+        HeaderEvent civic = HeaderEvent.parse(new int[] {2, 11}, new String[] {"0", null, "1", "60"});
+        check(civic != null && civic.passenger == null && "60".equals(civic.driver), "Civic driver-only change");
+        HeaderEvent civicResting = HeaderEvent.parse(new int[] {1, 0}, new String[] {"0", "", "1", "LO"});
+        check(civicResting != null && !civicResting.interrupt && civicResting.passenger == null
+                && "LO".equals(civicResting.driver), "Civic driver-only baseline");
+        check(HeaderEvent.parse(new int[] {2, 11}, new String[] {"0", null, "1", "unknown"}) == null,
+                "an unrecognized field is not a temperature");
 
         HeaderEvent resting = HeaderEvent.parse(new int[] {1, 0}, new String[] {"0", "69", "1", "68"});
         check(resting != null && resting.kind == HeaderEvent.TEMPS && !resting.interrupt, "resting temperatures");

@@ -59,11 +59,16 @@ final class HeaderEvent {
 
     private static HeaderEvent temperatures(String[] parts, boolean interrupt) {
         if (parts.length < 4 || !is(parts, 0, "0") || !is(parts, 2, "1")) return null;
-        String passenger = parts[1] == null ? "" : parts[1].trim();
-        String driver = parts[3] == null ? "" : parts[3].trim();
-        // The bar is blank while the climate system is off or starting.
-        if (passenger.isEmpty() || driver.isEmpty()) return null;
+        String passenger = temperature(parts[1]);
+        String driver = temperature(parts[3]);
+        if (passenger == null && driver == null) return null;
         return new HeaderEvent(TEMPS, interrupt, passenger, driver, 0);
+    }
+
+    private static String temperature(String part) {
+        if (part == null) return null;
+        String value = part.trim();
+        return value.matches("[0-9]{1,3}(\\.[0-9]{1,2})?|LO|HI") ? value : null;
     }
 
     private static boolean is(String[] parts, int at, String value) {

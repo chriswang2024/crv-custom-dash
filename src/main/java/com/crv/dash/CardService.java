@@ -67,9 +67,11 @@ public final class CardService extends Service {
     private Presentation presentation;
     private ClusterView view;
     private VehicleProfile vehicle;
-    private void onVolume(int level) {
+    private void onVolume(int level, boolean feedbackActive) {
         main.post(() -> {
-            if (showsFeedback()) view.showVolume(level);
+            boolean shown = feedbackActive && showsFeedback();
+            if (shown) view.showVolume(level);
+            CivicDiagnostics.captureWheelVolume(level, feedbackActive, shown);
         });
     }
 
@@ -175,7 +177,8 @@ public final class CardService extends Service {
         jam.setEnabled(showJam);
         trackIgnition(state);
         bubbles.update(CardSettings.bubbles(this) && state > 0);
-        CivicDiagnostics.captureCard(state, page, view, bubbles);
+        CivicDiagnostics.captureCard(state, page, view, bubbles,
+                feedback, buttons != null && buttons.isListening());
         startup.wireless(wireless && state > 0 && !WifiTest.isRunning(this));
         if (state == 0) MainActivity.closeIfOpen();
         // Only live wheel feedback needs the extra logcat process. Diagnostics has its own reader.

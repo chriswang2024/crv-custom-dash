@@ -13,7 +13,7 @@ import java.io.InputStreamReader;
  * the CarPlay stack (inputButtonEvent) and "Forwarding ... button to iAP2 driver".
  */
 final class ButtonRecorder {
-    interface VolumeListener { void onVolume(int level); }
+    interface VolumeListener { void onVolume(int level, boolean feedbackActive); }
     interface SkipListener { void onSkip(int action); }
     private final VolumeListener volume;
     private final SkipListener skip;
@@ -84,7 +84,7 @@ final class ButtonRecorder {
                 }
                 if (line.contains("ExternalDisplayOutService")) {
                     int level = VolumeFeedback.parse(line);
-                    if (level >= 0 && StartupControl.feedbackActive()) volume.onVolume(level);
+                    if (level >= 0) volume.onVolume(level, StartupControl.feedbackActive());
                     continue;
                 }
                 int action = SkipFeedback.parse(line);

@@ -179,14 +179,14 @@ final class LogRecorder {
                     history = false;
                     continue;
                 }
-                ingest(line, history ? cutoff : null);
+                ingest(line, history ? cutoff : null, history);
             }
         } finally {
             started.destroy();
         }
     }
 
-    private void ingest(String line, String cutoff) {
+    private void ingest(String line, String cutoff, boolean history) {
         LogFilter.Entry entry = LogFilter.parse(line);
         if (entry == null || !LogFilter.keep(entry)) return;
         if (cutoff != null && cutoff.length() == entry.time.length() && entry.time.compareTo(cutoff) <= 0) return;
@@ -194,6 +194,7 @@ final class LogRecorder {
             if (!running) return;
             String clean = redactor.clean(line);
             if (clean == null) return;
+            if (!history) DiagnosticLogWindow.offer(clean);
             throttle.offer(LogFilter.key(entry), clean, SystemClock.elapsedRealtime(), pendingLines);
             writePending();
             lastTime = entry.time;

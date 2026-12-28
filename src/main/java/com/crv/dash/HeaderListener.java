@@ -7,6 +7,7 @@ import android.content.IntentFilter;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.TextUtils;
 
 /**
  * Listens for the changes the factory bar would show and reports them once each, saying which control moved.
@@ -102,21 +103,24 @@ final class HeaderListener {
             latestPassenger = event.passenger;
             latestDriver = event.driver;
             main.removeCallbacks(adopt);
-            if (knownPassenger == null) adopt.run();
-            else if (!latestPassenger.equals(knownPassenger) || !latestDriver.equals(knownDriver))
+            if (knownPassenger == null && knownDriver == null) adopt.run();
+            else if (!TextUtils.equals(latestPassenger, knownPassenger) || !TextUtils.equals(latestDriver, knownDriver))
                 main.postDelayed(adopt, ADOPT_MS);
             return;
         }
         main.removeCallbacks(adopt);
-        boolean passengerChanged = !event.passenger.equals(knownPassenger);
-        boolean driverChanged = !event.driver.equals(knownDriver);
+        boolean passengerChanged = event.passenger != null && !event.passenger.equals(knownPassenger);
+        boolean driverChanged = event.driver != null && !event.driver.equals(knownDriver);
         boolean repeat = !passengerChanged && !driverChanged && now - lastTempsAt < DUPLICATE_MS;
         knownPassenger = latestPassenger = event.passenger;
         knownDriver = latestDriver = event.driver;
         if (repeat) return;
         lastTempsAt = now;
-        // Pressing at the end of the range changes nothing, so show both rather than nothing.
-        if (!passengerChanged && !driverChanged) passengerChanged = driverChanged = true;
+        // Pressing at the end of the range can repeat a value. Show the zones supplied by Honda.
+        if (!passengerChanged && !driverChanged) {
+            passengerChanged = event.passenger != null;
+            driverChanged = event.driver != null;
+        }
         listener.onTemps(event.passenger, event.driver, passengerChanged, driverChanged);
     }
 }

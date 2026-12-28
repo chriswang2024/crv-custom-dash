@@ -81,6 +81,7 @@ final class HeadUnitBubbles implements HeaderListener.Listener {
         if (bubbles == null) return;
         if (driverChanged) bubbles.showTemperature(false, driver);
         if (passengerChanged) bubbles.showTemperature(true, passenger);
+        CivicDiagnostics.captureBubble("temperature driver=" + driverChanged + " passenger=" + passengerChanged);
         pause.hold(BubbleView.LIFETIME_MS);
     }
 
@@ -88,6 +89,7 @@ final class HeadUnitBubbles implements HeaderListener.Listener {
         BubbleView bubbles = bubbles();
         if (bubbles == null) return;
         bubbles.showFan(level);
+        CivicDiagnostics.captureBubble("fan level=" + level);
         pause.hold(BubbleView.LIFETIME_MS);
     }
 
@@ -95,6 +97,7 @@ final class HeadUnitBubbles implements HeaderListener.Listener {
         BubbleView bubbles = bubbles();
         if (bubbles == null) return;
         bubbles.showVolume(level);
+        CivicDiagnostics.captureBubble("volume level=" + level);
         pause.hold(BubbleView.LIFETIME_MS);
     }
 

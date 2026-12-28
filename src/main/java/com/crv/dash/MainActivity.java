@@ -407,12 +407,10 @@ public final class MainActivity extends Activity {
                 diagnosticDialog = CivicDiagnosticDialog.show(this, ui, vehicle, () -> {
                     closePreview("");
                     String error = showPreview(true);
-                    if (error == null) {
-                        ClusterView demo = panel;
-                        demo.showCalibration();
-                        demo.post(() -> CivicDiagnostics.get(this).previewResult(demo.diagnostic()));
-                    }
+                    if (error == null) panel.showCalibration();
                     return error;
+                }, () -> {
+                    if (preview != null) closePreview("");
                 }));
         card.addView(diagnosticTool, ui.spaced(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0, 12, 0, 0));
