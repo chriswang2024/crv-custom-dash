@@ -1,7 +1,7 @@
 <h1 align="center">Dashi</h1>
 
 <p align="center">
-  Dashi is a beta Android app for the 2022 Honda CR-V. It features CarPlay music and directions in the instrument cluster, climate and volume bubbles, and experimental Wireless CarPlay on the head unit.<br>
+  Dashi is a beta Android app for the 2022 Honda CR-V. It brings numerous quality-of-life upgrades to the instrument cluster and head unit.<br>
 </p>
 
 <p align="center">
@@ -12,9 +12,9 @@
   <sub>Animated recreation</sub>
 </p>
 
-## Instrument cluster
+## Dashi in the instrument cluster
 
-Select the **Navigation** page on the instrument cluster to see your next Apple Maps turn beside the music. Use the steering wheel buttons to skip tracks or adjust the volume.
+Select the **Navigation** page on the instrument cluster to see your next Apple Maps turn beside the music. Dashi can also replace Honda's factory overlay whenever you change volume or skip a song!
 
 <table>
   <tr>
@@ -25,53 +25,48 @@ Select the **Navigation** page on the instrument cluster to see your next Apple 
     <td align="center"><img src="docs/media/draft/clip-previous.gif" alt="A blue streak travels back along the bar and the previous song slides in from the left."><br><b>Previous song</b></td>
     <td align="center"><img src="docs/media/draft/clip-volume.gif" alt="The volume rises and falls, then the song progress bar returns."><br><b>Volume</b></td>
   </tr>
-</table>
-
-## Quality of Life Improvements
-
-<table>
-  <tr>
-    <td width="58%"><img src="docs/media/draft/climate-bubbles.gif" alt="Temperature, fan speed and volume bubbles appear along the bottom of the CarPlay app grid."></td>
-    <td><b>Climate and volume bubbles</b><br><br>Adjust the temperature and a bubble appears on that side of the screen. Fan speed and volume appear in the middle. The bubbles fade after a few seconds. This replaces the annoying bar that Honda displays (the one that covers the top of CarPlay) whenever there is a volume or climate change. </td>
-  </tr>
-  <tr>
-    <td><img src="docs/media/draft/spotify-jam.gif" alt="A sample Jam code expands over the queue, then shrinks back when dismissed."></td>
-    <td><b>Spotify Jam</b><br><br>Open <b>Queue &amp; Jam</b> in Spotify on CarPlay. Tap the QR code to enlarge it so passengers can scan from their seats. Tap outside the code to return to the queue.</td>
-  </tr>
   <tr>
     <td><img src="docs/media/range-corner.png" alt="The instrument cluster card with a fuel pump icon and 388 miles of range at the bottom left, level with the outside temperature, odometer and clock."></td>
     <td><b>Vehicle range</b><br><br>Shows your distance to empty in the bottom left of the instrument cluster, beside the outside temperature.</td>
   </tr>
 </table>
 
-**Dynamic Loudness Compensation** adds bass to wired CarPlay at low volumes on the tested CR-V head unit. Choose **Low**, **Med**, or **High**.
+## Dashi on the head unit
 
-## Settings and setup check
-
-The setup check opens the first time you run Dashi. It checks root access, the instrument cluster, vehicle data and the CarPlay screen, and shows what to check if anything fails.
-
-<img src="docs/media/setup-check-1.png" width="800" alt="Dashi setup check with instructions for starting the check while parked.">
+<table>
+  <tr>
+    <td width="58%"><img src="docs/media/draft/climate-bubbles.gif" alt="Temperature, fan speed and volume bubbles appear along the bottom of the CarPlay app grid."></td>
+    <td><b>Climate and volume bubbles</b><br><br>Adjust the temperature and a bubble appears on that side of the screen. Fan speed and volume appear in the middle. This replaces the annoying bar that Honda displays (the one that covers the top of CarPlay) whenever there is a volume or climate change. </td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/draft/spotify-jam.gif" alt="A sample Jam code expands over the queue, then shrinks back when dismissed."></td>
+    <td><b>Spotify Jam</b><br><br>Open <b>Queue &amp; Jam</b> in Spotify on CarPlay. Tap the QR code to enlarge it so passengers can scan from their seats. Tap outside the code to return to the queue.</td>
+  </tr>
+  <tr>
+    <td></td>
+    <td><b>Dynamic Loudness Compensation</b> adds bass to wired CarPlay at low volumes. Choose <b>Low</b>, <b>Med</b>, or <b>High</b>.</td>
+  </tr>
+</table>
 
 ## Wireless CarPlay
 
 The 2022 CR-V's head unit only does CarPlay over USB. Turning on **Head unit → Wireless CarPlay** in Dashi makes the head unit start its
 own Wi-Fi network and tell your iPhone that it can use CarPlay wirelessly. It takes about 30 seconds to connect and wired CarPlay stays available.
 
-**It is experimental and requires extra installation. Only installing the Dashi app will not provide Wireless CarPlay automatically.** Wireless CarPlay needs extra files on the head unit, and it can fail to connect or
-send sound to HandsFreeLink bluetooth instead of CarPlay. Read [the Wireless CarPlay guide](wireless/README.md) for the
+**It is experimental and requires extra installation. Only installing the Dashi app will not provide Wireless CarPlay automatically.** Wireless CarPlay needs extra files on the head unit. Read [the Wireless CarPlay guide](wireless/README.md) for the
 requirements, the installer, what to expect and the risks before you try it.
 
 ## Safety
 
-Dashi draws over parts of the factory display. **It is possible that certain factory messages may not appear over Dashi.** I've personally seen Brake Hold, Auto Engine Start/Stop Off, and Door Open messages have appear over Dashi in the instrument cluster while testing. I haven't tested Forward Collision Warnings (mostly because I'm not trying to crash).
+Dashi draws over parts of the factory display. **It is possible that certain factory messages may not appear over Dashi.** I've personally seen Brake Hold, Auto Engine Start/Stop Off, and Door Open messages appear over Dashi in the instrument cluster while testing. I haven't tested Forward Collision Warnings (mostly because I'm not trying to crash).
 
-It's unlikely that Dashi will cause damage or brick your head unit.
+It's unlikely that Dashi will cause damage to or brick your head unit. Rooting the head unit likely carries the largest risk in the installation process.
 
 ## Requirements
 
 - A 2022 Honda CR-V with the 7-inch `MY16ADA` head unit running Android 4.2.2. Dashi should work on other 5th gen CR-V 7-inch head units (but I haven't tested them). Compatibility with other models and head units is unverified, but I know many other Hondas run Android 4.2.2 head units, so feel free to try and adapt Dashi to your vehicle! Pull requests appreciated.
 - Root access on the head unit and a way to install APKs, such as ADB or Honda Installer.
-- An iPhone connected over wired CarPlay for now playing, Apple Maps directions and the head unit bubbles. **Wireless CarPlay** is experimental and needs its own [install](wireless/README.md).
+- An iPhone connected over CarPlay.
 
 ## Install a release
 
@@ -82,6 +77,8 @@ The GitHub release includes a ready-to-install APK.
 Dashi needs a rooted head unit and a way to install APKs. If you aren't familiar with what rooting, what an APK is, or what ADB is, I recommend doing some research before you try this. Here is how I did it.
 
 **No guarantee this will work on your head unit or your computer. Do this at your own risk.**
+
+(I hear Honda Hack works too for rooting certain Honda head units, I think it's much simpler than this process, but not free.)
 
 - I rooted my head unit with [this guide on the XDA forums](https://xdaforums.com/t/guide-how-to-enter-developer-mode-on-2017-honda-civic-and-now-root-install-apps.3621582/). [This video](https://www.youtube.com/watch?v=M30YYQloRFU) may also help, since it shows the same process. Follow it until the rooting finishes. It goes on to install other things, such as Google Play Services, that Dashi doesn't need. Dashi only needs root access.
 - My CR-V doesn't have the "Menu" button that the video uses to open some of the developer menus. [This video](https://www.youtube.com/watch?v=2yqIgqwpFcU) shows how to open the same menus with different button combinations.
@@ -115,9 +112,9 @@ Dashi needs a rooted head unit and a way to install APKs. If you aren't familiar
 
 Use **Show demo** to preview the instrument cluster card without CarPlay, or **Check setup** to run the checks again.
 
-To show your distance to empty, park, then tap **Install range reader** under **Instrument cluster** and turn on **Show vehicle range**. Dashi displays Honda’s distance-to-empty estimate to the left of the outside temperature, in the car’s units, and hides it when the reading is unavailable.
+To show your distance to empty, park, then tap **Install range reader** under **Instrument cluster** and turn on **Show vehicle range**. Dashi displays Honda’s distance-to-empty estimate to the left of the outside temperature.
 
-Honda only gives the range to system apps, so the reader is a small one that Dashi adds to the head unit's system partition. It is **experimental** and writing to the system partition carries some risk. Tap **Uninstall range reader** to remove it. Do this before uninstalling Dashi, or the reader stays on the head unit.
+Honda only gives the range to system apps, so the reader is a small system app that Dashi adds to the head unit's system partition. Writing to the system partition carries some risk. Tap **Uninstall range reader** to remove it. Do this before uninstalling Dashi or the reader will stay on the head unit.
 
 ## Diagnostic logs
 
@@ -125,9 +122,9 @@ Dashi can keep diagnostic logs of up to 20 MB in `/sdcard/crv-dash/logs` on the 
 
 ### Civic Diagnostic Tool
 
-**The `civic-alpha` branch is currently in testing for use on the 10th generation Civic.** On `civic-alpha`, park and open **Diagnostics → Diagnostic Tool**. Dashi walks you through an instrument cluster photo, driver and passenger temperature changes, fan speed, volume, media playback, pause and track changes. 
+**The `civic-alpha` branch is currently in testing for use on the 10th generation Civic. CR-V users should use the `beta` branch.** On `civic-alpha`, park and open **Diagnostics → Diagnostic Tool**. Dashi walks you through an instrument cluster photo, driver and passenger temperature changes, fan speed, volume, media playback, pause and track changes. 
 
-The report includes the Honda model code, display geometry, instrument cluster page and interruptions, header broadcasts, climate control readings and playback counters alongside Dashi’s displayed times. It excludes screenshots, song titles and artist names.
+The report includes the Honda model code, display geometry, instrument cluster page and interruptions, header broadcasts, climate control readings and playback counters alongside Dashi’s displayed times.
 
 When **Diagnostic report ready** appears, use **Copy report** or run this command from a computer connected to the head unit over ADB. It saves the report in the current folder.
 
@@ -137,7 +134,7 @@ adb pull /sdcard/crv-dash/diagnostics/civic-report.txt .
 
 ## Updates
 
-Each push to `beta` that changes the app builds a new [release](https://github.com/chriswang2024/crv-custom-dash/releases). The `civic-alpha` branch publishes experimental Civic builds as prereleases. Connect the head unit to Wi-Fi and tap **Update now** to install the latest build on your current channel. Use **Switch to civic-alpha** or **Switch to beta** in **Updates** to install the other channel and keep your settings. This needs root access.
+Each push to `beta` that changes the app builds a new [release](https://github.com/chriswang2024/crv-custom-dash/releases). The `civic-alpha` branch publishes experimental Civic builds as prereleases. Connect the head unit to Wi-Fi and tap **Update now** to install the latest build on your current channel. Use **Switch to civic-alpha** or **Switch to beta** in **Updates** to install the other branch and keep your settings. This needs root access.
 
 With **Update automatically** on, Dashi checks about 30 seconds after the car starts and retries once a minute if it can't reach GitHub, up to 10 attempts.
 
