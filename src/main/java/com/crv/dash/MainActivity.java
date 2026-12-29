@@ -233,7 +233,7 @@ public final class MainActivity extends Activity {
             card.addView(loudnessRow.view);
             loudnessPresets = new RadioGroup(this);
             loudnessPresets.setOrientation(LinearLayout.HORIZONTAL);
-            String[] strengths = {"Low", "Med", "High"};
+            String[] strengths = {"Low", "Med", "High", "Extra High"};
             for (int i = 0; i < strengths.length; i++) {
                 RadioButton choice = new RadioButton(this);
                 choice.setId(LoudnessControl.LOW + i);
@@ -242,7 +242,7 @@ public final class MainActivity extends Activity {
                 choice.setTextColor(Ui.TEXT);
                 choice.setMinHeight(ui.dp(48));
                 loudnessPresets.addView(choice, new RadioGroup.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             }
             loudnessPresets.check(CardSettings.loudnessPreset(this));
             loudnessPresets.setOnCheckedChangeListener((group, preset) -> {

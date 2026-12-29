@@ -60,7 +60,7 @@ final class CardSettings {
     static int loudnessPreset(Context context) {
         int preset = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
                 .getInt(KEY_LOUDNESS_PRESET, LoudnessControl.MED);
-        return preset >= LoudnessControl.LOW && preset <= LoudnessControl.HIGH ? preset : LoudnessControl.MED;
+        return preset >= LoudnessControl.LOW && preset <= LoudnessControl.EXTRA_HIGH ? preset : LoudnessControl.MED;
     }
 
     static void setLoudnessPreset(Context context, int preset) {

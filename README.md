@@ -45,7 +45,7 @@ Select the **Navigation** page on the instrument cluster to see your next Apple 
 
 ### Dynamic Loudness Compensation
 
-Adds bass to wired CarPlay at low volumes. Choose **Low**, **Med**, or **High**.
+Boosts bass around 55 Hz in wired CarPlay at low volumes. Choose **Low**, **Med**, **High**, or **Extra High**. The boost tapers to zero at Honda media volume 15.
 
 ## Wireless CarPlay
 

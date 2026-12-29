@@ -48,7 +48,7 @@ static void *watch_volume(void *unused) {
                 struct stat state;
                 double age = fstat(fileno(file), &state) == 0 ? difftime(time(NULL), state.st_mtime) : 60;
                 if (age < -2 || age > 5 || fscanf(file, "%d %d", &preset, &volume) != 2
-                        || preset < LOUDNESS_LOW || preset > LOUDNESS_HIGH || volume < 0 || volume > 40) {
+                        || preset < LOUDNESS_LOW || preset > LOUDNESS_EXTRA_HIGH || volume < 0 || volume > 40) {
                     preset = LOUDNESS_OFF;
                     volume = -1;
                 }
@@ -59,7 +59,7 @@ static void *watch_volume(void *unused) {
         if (preset != last_preset || volume != last_volume) {
             float gain = loudness_gain_db(volume, preset);
             atomic_store_explicit(&target_gain, (unsigned int) (gain * 100 + 0.5f), memory_order_relaxed);
-            LOG("media volume=%d preset=%d bass=%.2f dB", volume, preset, gain);
+            LOG("media volume=%d preset=%d bass=%.2f dB at 55 Hz", volume, preset, gain);
             last_preset = preset;
             last_volume = volume;
         }

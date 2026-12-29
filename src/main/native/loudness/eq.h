@@ -13,14 +13,14 @@ struct loudness_eq {
     unsigned int ramp_frames, remaining;
 };
 
-enum loudness_preset { LOUDNESS_OFF, LOUDNESS_LOW, LOUDNESS_MED, LOUDNESS_HIGH };
+enum loudness_preset { LOUDNESS_OFF, LOUDNESS_LOW, LOUDNESS_MED, LOUDNESS_HIGH, LOUDNESS_EXTRA_HIGH };
 
 static float loudness_gain_db(int volume, enum loudness_preset preset) {
     static const struct { int volume; float gain; } medium[] = {
         {1, 8.2f}, {3, 8.2f}, {5, 7.8f}, {7, 6.3f}, {8, 5.2f},
         {9, 4.0f}, {10, 3.1f}, {12, 1.5f}, {14, 0.6f}, {15, 0}
     };
-    if (volume < 1 || volume >= 15 || preset < LOUDNESS_LOW || preset > LOUDNESS_HIGH) return 0;
+    if (volume < 1 || volume >= 15 || preset < LOUDNESS_LOW || preset > LOUDNESS_EXTRA_HIGH) return 0;
     for (unsigned int i = 1; i < sizeof medium / sizeof medium[0]; i++) {
         if (volume > medium[i].volume) continue;
         float fraction = (float) (volume - medium[i - 1].volume)
@@ -28,6 +28,7 @@ static float loudness_gain_db(int volume, enum loudness_preset preset) {
         float gain = medium[i - 1].gain + fraction * (medium[i].gain - medium[i - 1].gain);
         if (preset == LOUDNESS_LOW) return gain * 0.70f;
         if (preset == LOUDNESS_HIGH) return fminf(gain * 1.15f, 9.0f);
+        if (preset == LOUDNESS_EXTRA_HIGH) return fminf(gain * 1.55f, 10.5f);
         return gain;
     }
     return 0;
@@ -35,8 +36,8 @@ static float loudness_gain_db(int volume, enum loudness_preset preset) {
 
 static void loudness_init(struct loudness_eq *eq, unsigned int rate) {
     *eq = (struct loudness_eq) {0};
-    double omega = 2 * 3.141592653589793 * 85 / rate;
-    double alpha = sin(omega) / (2 * 0.85);
+    double omega = 2 * 3.141592653589793 * 55 / rate;
+    double alpha = sin(omega) / (2 * 1.35);
     eq->b0 = alpha / (1 + alpha);
     eq->a1 = -2 * cos(omega) / (1 + alpha);
     eq->a2 = (1 - alpha) / (1 + alpha);

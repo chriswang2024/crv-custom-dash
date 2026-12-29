@@ -18,7 +18,7 @@ import java.util.concurrent.ExecutorService;
 
 /** Keeps the receiver in stock bypass unless a current factory media volume and preset are available. */
 final class LoudnessControl {
-    static final int LOW = 1, MED = 2, HIGH = 3;
+    static final int LOW = 1, MED = 2, HIGH = 3, EXTRA_HIGH = 4;
     private static final String TAG = "CrvLoudness";
     private static final String[] ASSETS = {"setup.sh", "launcher", "libcrv_loudness.so"};
     private static final Executor SETUP = Executors.newSingleThreadExecutor();
