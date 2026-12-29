@@ -2,9 +2,8 @@
 
 [Back to the main README](../README.md)
 
-Wireless CarPlay on the 2022 Honda CR-V's 7-inch `MY16ADA` head unit, which only supports CarPlay over USB from the factory. When you
-switch it on in Dashi, the head unit starts its own Wi-Fi network and tells your iPhone it can use CarPlay wirelessly.
-Your iPhone joins the network and CarPlay appears on the screen, with sound through the car.
+When you switch Wireless CarPlay on in Dashi, the head unit starts its own Wi-Fi network and tells your iPhone it can use CarPlay wirelessly.
+Your iPhone joins the network and CarPlay appears on the screen.
 
 **This is experimental.** It was developed and tested on one car. It changes how the head unit's own CarPlay software
 runs (only while it is switched on, and without writing to the head unit's system files), and parts of it are
@@ -71,9 +70,6 @@ Measured on the tested car, from the moment Dashi starts it:
 | Switch on while the car is running | About 26 to 31 seconds |
 | Ignition off for a minute or more, then on again (the head unit resumes from sleep) | About 35 to 45 seconds |
 
-- **The head unit resumes from sleep and does not cold-boot at key-off**, with Wireless CarPlay left on. Early
-  versions made the unit cold-boot every time. The cleanup now puts the head unit's Wi-Fi back before Honda
-  switches it off about 8 seconds after key-off, or defers it to the next wake.
 - **Sound sometimes comes out of HandsFreeLink** instead of CarPlay after the screen appears. Choose **CarPlay** in
   the iPhone's AirPlay output menu (or the Control Center audio output) and the sound moves over.
 - **Some starts do not connect.** After a negotiation timeout, a dropped session, or a receiver or hotspot process
@@ -84,6 +80,7 @@ Measured on the tested car, from the moment Dashi starts it:
   use the driver-side USB port.
 - **The standalone hotspot disconnects Wi-Fi ADB** when it starts. Use the experimental home Wi-Fi option above
   if you need both connections. Dashi's self-updates wait while Wireless CarPlay is active.
+- **There may be bugs with the instrument cluster.** Occasionally, I've found that the song playing doesn't display or the steering wheel controls to skip a song don't work.
 - Calls: it will not start while a call is active or a second phone is on hands-free.
 
 ## Risks

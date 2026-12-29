@@ -26,8 +26,7 @@ Select the **Navigation** page on the instrument cluster to see your next Apple 
     <td align="center"><img src="docs/media/draft/clip-volume.gif" alt="The volume rises and falls, then the song progress bar returns."><br><b>Volume</b></td>
   </tr>
   <tr>
-    <td><img src="docs/media/range-corner.png" alt="The instrument cluster card with a fuel pump icon and 388 miles of range at the bottom left, level with the outside temperature, odometer and clock."></td>
-    <td><b>Vehicle range</b><br><br>Shows your distance to empty in the bottom left of the instrument cluster, beside the outside temperature.</td>
+    <td colspan="2" align="center"><img src="docs/media/range-corner.png" width="50%" alt="The instrument cluster card with a fuel pump icon and 388 miles of range at the bottom left, level with the outside temperature, odometer and clock."><br><b>Vehicle range</b><br><sub>Shows distance to empty in the bottom left</sub></td>
   </tr>
 </table>
 
@@ -42,19 +41,19 @@ Select the **Navigation** page on the instrument cluster to see your next Apple 
     <td><img src="docs/media/draft/spotify-jam.gif" alt="A sample Jam code expands over the queue, then shrinks back when dismissed."></td>
     <td><b>Spotify Jam</b><br><br>Open <b>Queue &amp; Jam</b> in Spotify on CarPlay. Tap the QR code to enlarge it so passengers can scan from their seats. Tap outside the code to return to the queue.</td>
   </tr>
-  <tr>
-    <td></td>
-    <td><b>Dynamic Loudness Compensation</b> adds bass to wired CarPlay at low volumes. Choose <b>Low</b>, <b>Med</b>, or <b>High</b>.</td>
-  </tr>
 </table>
+
+### Dynamic Loudness Compensation
+
+Adds bass to wired CarPlay at low volumes. Choose **Low**, **Med**, or **High**.
 
 ## Wireless CarPlay
 
-The 2022 CR-V's head unit only does CarPlay over USB. Turning on **Head unit → Wireless CarPlay** in Dashi makes the head unit start its
-own Wi-Fi network and tell your iPhone that it can use CarPlay wirelessly. It takes about 30 seconds to connect and wired CarPlay stays available.
+The 2022 CR-V's only supports CarPlay wired over USB, but Dashi can add wireless capability.
 
-**It is experimental and requires extra installation. Only installing the Dashi app will not provide Wireless CarPlay automatically.** Wireless CarPlay needs extra files on the head unit. Read [the Wireless CarPlay guide](wireless/README.md) for the
-requirements, the installer, what to expect and the risks before you try it.
+**It is experimental and requires extra installation. Only installing the Dashi app will not provide Wireless CarPlay automatically.** Read [the Wireless CarPlay guide](wireless/README.md) for the requirements, the installer, what to expect and the risks before you try it.
+
+Current state: usable with some known bugs. Read [the Wireless CarPlay guide](wireless/README.md) for more information.
 
 ## Safety
 
@@ -112,9 +111,7 @@ Dashi needs a rooted head unit and a way to install APKs. If you aren't familiar
 
 Use **Show demo** to preview the instrument cluster card without CarPlay, or **Check setup** to run the checks again.
 
-To show your distance to empty, park, then tap **Install range reader** under **Instrument cluster** and turn on **Show vehicle range**. Dashi displays Honda’s distance-to-empty estimate to the left of the outside temperature.
-
-Honda only gives the range to system apps, so the reader is a small system app that Dashi adds to the head unit's system partition. Writing to the system partition carries some risk. Tap **Uninstall range reader** to remove it. Do this before uninstalling Dashi or the reader will stay on the head unit.
+To show your distance to empty, park, then tap **Install range reader** under **Instrument cluster** and turn on **Show vehicle range**. Honda only gives the range to system apps, so the reader is a small system app that Dashi adds to the head unit's system partition. Writing to the system partition carries some risk. Tap **Uninstall range reader** to remove it. Do this before uninstalling Dashi or the reader will stay on the head unit.
 
 ## Diagnostic logs
 
@@ -122,9 +119,7 @@ Dashi can keep diagnostic logs of up to 20 MB in `/sdcard/crv-dash/logs` on the 
 
 ### Civic Diagnostic Tool
 
-**The `civic-alpha` branch is currently in testing for use on the 10th generation Civic. CR-V users should use the `beta` branch.** On `civic-alpha`, park and open **Diagnostics → Diagnostic Tool**. Dashi walks you through an instrument cluster photo, driver and passenger temperature changes, fan speed, volume, media playback, pause and track changes. 
-
-The report includes the Honda model code, display geometry, instrument cluster page and interruptions, header broadcasts, climate control readings and playback counters alongside Dashi’s displayed times.
+**The `civic-alpha` branch is currently in testing for use on the 10th generation Civic. CR-V users should use the `beta` branch.** On `civic-alpha`, park and open **Diagnostics → Diagnostic Tool**. Dashi walks you through various steps and generates diagnostic logs.
 
 When **Diagnostic report ready** appears, use **Copy report** or run this command from a computer connected to the head unit over ADB. It saves the report in the current folder.
 
@@ -134,7 +129,9 @@ adb pull /sdcard/crv-dash/diagnostics/civic-report.txt .
 
 ## Updates
 
-Each push to `beta` that changes the app builds a new [release](https://github.com/chriswang2024/crv-custom-dash/releases). The `civic-alpha` branch publishes experimental Civic builds as prereleases. Connect the head unit to Wi-Fi and tap **Update now** to install the latest build on your current channel. Use **Switch to civic-alpha** or **Switch to beta** in **Updates** to install the other branch and keep your settings. This needs root access.
+Each push to `beta` that changes the app builds a new [release](https://github.com/chriswang2024/crv-custom-dash/releases). The `civic-alpha` branch publishes experimental Civic builds as prereleases. 
+
+Connect the head unit to Wi-Fi and tap **Update now** to install the latest build on your current channel. Use **Switch to civic-alpha** or **Switch to beta** in **Updates** to install the other branch and keep your settings.
 
 With **Update automatically** on, Dashi checks about 30 seconds after the car starts and retries once a minute if it can't reach GitHub, up to 10 attempts.
 
