@@ -5,11 +5,23 @@
 #include <stddef.h>
 #include <stdint.h>
 
-struct loudness_eq {
+enum { EQ_BANDS = 8, EQ_MAX_STEPS = 12 };
+
+// Match the control order in CardSettings. Use narrower bands around door resonances.
+static const struct { unsigned int hz; double q; } eq_layout[EQ_BANDS] = {
+    {40, 2.4}, {63, 2.4}, {100, 2.4}, {160, 2.4}, {315, 1.0}, {1000, 1.0}, {3000, 1.0}, {8000, 1.0}
+};
+
+struct eq_band {
     double b0, a1, a2;
     double x1[2], x2[2], y1[2], y2[2];
-    float wet, preamp, limiter, release;
-    float target_wet, target_preamp, wet_step, preamp_step;
+    float wet, target, step;
+};
+
+struct loudness_eq {
+    struct eq_band bass, bands[EQ_BANDS];
+    float preamp, limiter, release;
+    float target_preamp, preamp_step;
     unsigned int ramp_frames, remaining;
 };
 
@@ -34,27 +46,81 @@ static float loudness_gain_db(int volume, enum loudness_preset preset) {
     return 0;
 }
 
+static void band_init(struct eq_band *band, unsigned int rate, unsigned int hz, double q) {
+    double omega = 2 * 3.141592653589793 * hz / rate;
+    double alpha = sin(omega) / (2 * q);
+    *band = (struct eq_band) {
+        .b0 = alpha / (1 + alpha),
+        .a1 = -2 * cos(omega) / (1 + alpha),
+        .a2 = (1 - alpha) / (1 + alpha)
+    };
+}
+
 static void loudness_init(struct loudness_eq *eq, unsigned int rate) {
     *eq = (struct loudness_eq) {0};
-    double omega = 2 * 3.141592653589793 * 55 / rate;
-    double alpha = sin(omega) / (2 * 1.35);
-    eq->b0 = alpha / (1 + alpha);
-    eq->a1 = -2 * cos(omega) / (1 + alpha);
-    eq->a2 = (1 - alpha) / (1 + alpha);
+    band_init(&eq->bass, rate, 55, 1.35);
+    for (unsigned int i = 0; i < EQ_BANDS; i++) {
+        band_init(&eq->bands[i], rate, eq_layout[i].hz, eq_layout[i].q);
+    }
     eq->preamp = eq->target_preamp = eq->limiter = 1;
     eq->ramp_frames = rate / 16;
     eq->release = 1 - expf(-1.0f / (0.065f * rate));
 }
 
-static void loudness_target(struct loudness_eq *eq, float gain_db) {
-    float wet = powf(10.0f, gain_db / 20) - 1;
-    float preamp = powf(10.0f, -0.30f * gain_db / 20);
-    if (wet == eq->target_wet && preamp == eq->target_preamp) return;
-    eq->target_wet = wet;
-    eq->target_preamp = preamp;
+static void band_target(struct eq_band *band, float db, unsigned int frames) {
+    if (band->wet == 0 && band->target == 0 && db != 0) {
+        // Inactive bands skip processing. Start with a clean delay line when re-enabled.
+        band->x1[0] = band->x1[1] = band->x2[0] = band->x2[1] = 0;
+        band->y1[0] = band->y1[1] = band->y2[0] = band->y2[1] = 0;
+    }
+    band->target = powf(10.0f, db / 20) - 1;
+    band->step = (band->target - band->wet) / frames;
+}
+
+/**
+ * The highest point of the combined EQ curve in dB, or 0 for a curve that only cuts. Neighboring boosts
+ * overlap and add up, so this can be more than the largest band. Too slow for the audio callback.
+ */
+static float eq_peak_db(const int steps[EQ_BANDS]) {
+    const double radians = 2 * 3.141592653589793 / 48000;
+    double peak = 1;
+    // 24 points an octave from 20 Hz to 20 kHz.
+    for (unsigned int point = 0; point < 240; point++) {
+        double omega = radians * 20 * pow(2, point / 24.0);
+        double power = 1;
+        for (unsigned int i = 0; i < EQ_BANDS; i++) {
+            if (steps[i] == 0) continue;
+            // |1 + wet * bandpass|^2 for the filter in band_init, whose bandpass is 1 / (1 - j * offset).
+            double center = radians * eq_layout[i].hz;
+            double offset = (cos(omega) - cos(center)) * 2 * eq_layout[i].q / (sin(center) * sin(omega));
+            double gain = pow(10, steps[i] * 0.5 / 20);
+            power *= (gain * gain + offset * offset) / (1 + offset * offset);
+        }
+        if (power > peak) peak = power;
+    }
+    return (float) (10 * log10(peak));
+}
+
+/** eq_peak is eq_peak_db() for these steps, worked out ahead of time. */
+static void loudness_target(struct loudness_eq *eq, float gain_db, const int steps[EQ_BANDS], float eq_peak) {
+    band_target(&eq->bass, gain_db, eq->ramp_frames);
+    for (unsigned int i = 0; i < EQ_BANDS; i++) {
+        band_target(&eq->bands[i], steps[i] * 0.5f, eq->ramp_frames);
+    }
+    float headroom = 0.30f * gain_db + eq_peak;
+    eq->target_preamp = powf(10.0f, -headroom / 20);
     eq->remaining = eq->ramp_frames;
-    eq->wet_step = (wet - eq->wet) / eq->remaining;
-    eq->preamp_step = (preamp - eq->preamp) / eq->remaining;
+    eq->preamp_step = (eq->target_preamp - eq->preamp) / eq->remaining;
+}
+
+static double band_sample(struct eq_band *band, double input, unsigned int channel) {
+    double filtered = band->b0 * (input - band->x2[channel])
+            - band->a1 * band->y1[channel] - band->a2 * band->y2[channel];
+    band->x2[channel] = band->x1[channel];
+    band->x1[channel] = input;
+    band->y2[channel] = band->y1[channel];
+    band->y1[channel] = fabs(filtered) < 1e-12 ? 0 : filtered;
+    return input + band->wet * filtered;
 }
 
 static int16_t loudness_sample(float sample) {
@@ -64,32 +130,36 @@ static int16_t loudness_sample(float sample) {
 }
 
 static unsigned int loudness_process(struct loudness_eq *eq, int16_t *pcm, size_t frames) {
-    if (!eq->remaining && eq->wet == 0 && eq->limiter == 1) return 0;
+    struct eq_band *active[EQ_BANDS + 1];
+    unsigned int count = 0;
+    if (eq->bass.wet != 0 || eq->bass.target != 0) active[count++] = &eq->bass;
+    for (unsigned int i = 0; i < EQ_BANDS; i++) {
+        struct eq_band *band = &eq->bands[i];
+        if (band->wet != 0 || band->target != 0) active[count++] = band;
+    }
+    if (count == 0 && !eq->remaining && eq->limiter == 1) return 0;
     unsigned int limited = 0;
     for (size_t f = 0; f < frames; f++) {
         if (eq->remaining) {
-            eq->wet += eq->wet_step;
             eq->preamp += eq->preamp_step;
-            if (--eq->remaining == 0) {
-                eq->wet = eq->target_wet;
-                eq->preamp = eq->target_preamp;
+            eq->remaining--;
+            for (unsigned int i = 0; i < count; i++) {
+                struct eq_band *band = active[i];
+                band->wet = eq->remaining ? band->wet + band->step : band->target;
             }
+            if (!eq->remaining) eq->preamp = eq->target_preamp;
         }
 
         float output[2];
         for (unsigned int c = 0; c < 2; c++) {
-            double input = pcm[2 * f + c];
-            double band = eq->b0 * (input - eq->x2[c]) - eq->a1 * eq->y1[c] - eq->a2 * eq->y2[c];
-            eq->x2[c] = eq->x1[c];
-            eq->x1[c] = input;
-            eq->y2[c] = eq->y1[c];
-            eq->y1[c] = fabs(band) < 1e-12 ? 0 : band;
-            output[c] = (float) (input + eq->wet * band) * eq->preamp;
+            double sample = pcm[2 * f + c];
+            for (unsigned int i = 0; i < count; i++) sample = band_sample(active[i], sample, c);
+            output[c] = (float) sample * eq->preamp;
         }
 
         // Both channels share peak reduction so the stereo image stays in place.
         float peak = fmaxf(fabsf(output[0]), fabsf(output[1]));
-        float cap = eq->wet > 0 && peak > 32767 ? 32767 / peak : 1;
+        float cap = count > 0 && peak > 32767 ? 32767 / peak : 1;
         eq->limiter += eq->release * (1 - eq->limiter);
         if (eq->limiter > 0.99999f) eq->limiter = 1;
         if (cap < eq->limiter) {

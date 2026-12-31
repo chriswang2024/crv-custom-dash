@@ -25,6 +25,7 @@ import java.util.ArrayDeque;
  */
 final class ClusterView extends View {
     static final String NO_SONG = "No Media Playing";
+    static final String REPLUG_PHONE = "Unplug and Replug Phone";
 
     // Optional font of your own, added at build time from local/assets (see build.ps1). It is not in the repository.
     static final String PERSONAL_FONT_ASSET = "fonts/personal.otf";
@@ -32,6 +33,7 @@ final class ClusterView extends View {
     private static final String DEFAULT_FONT_ASSET = "fonts/Inter-Bold.ttf";
     // Loaded once, the first time it is needed, and shared by the whole app.
     private static Typeface appTypeface;
+    private static boolean usingPersonalTypeface;
 
     private static final float CENTER_X = 355;
     // Top edge of the card. Moved down from 20 to keep the card clear of the speedometer. Other edges are unchanged.
@@ -113,6 +115,7 @@ final class ClusterView extends View {
     private final SkipMotion skip;
     private SongReader.Song shownSong;
     private boolean started;
+    private boolean replugRequired;
     private long emptySince;
     // Titles of the songs before this one, the latest last.
     private final ArrayDeque<String> earlierTitles = new ArrayDeque<>();
@@ -176,11 +179,20 @@ final class ClusterView extends View {
      * else the system bold sans-serif.
      */
     static Typeface typeface(Context context) {
-        if (appTypeface == null) appTypeface = load(context, PERSONAL_FONT_ASSET);
+        if (appTypeface != null) return appTypeface;
+        appTypeface = load(context, PERSONAL_FONT_ASSET);
         if (appTypeface == null) appTypeface = loadKept(context);
+        usingPersonalTypeface = appTypeface != null;
         if (appTypeface == null) appTypeface = load(context, DEFAULT_FONT_ASSET);
         if (appTypeface == null) appTypeface = Typeface.create("sans-serif", Typeface.BOLD);
         return appTypeface;
+    }
+
+    static void applyTitleWeight(TextPaint paint) {
+        if (!usingPersonalTypeface) return;
+        // Bring the personal font's strokes closer to CarPlay's title weight. Inter is already bold.
+        paint.setStyle(Paint.Style.FILL_AND_STROKE);
+        paint.setStrokeWidth(paint.getTextSize() * 0.015f);
     }
 
     /** Where Updater keeps the personal font, which the public releases do not contain. */
@@ -208,6 +220,10 @@ final class ClusterView extends View {
 
     /** A null navigation card shows the single music card. */
     void setData(SongReader.Song song, NavCard nav) {
+        setData(song, nav, false);
+    }
+
+    void setData(SongReader.Song song, NavCard nav, boolean needsReplug) {
         long now = SystemClock.uptimeMillis();
         boolean pressed = skip.expectsSong();
         // The source can report nothing for a moment between two songs.
@@ -224,9 +240,10 @@ final class ClusterView extends View {
         boolean hasArtwork = song != null && song.artwork != null && !song.artwork.isRecycled();
         boolean artWaitOver = !changed && artWaitEnds != 0 && (hasArtwork || now >= artWaitEnds);
         boolean switched = (navigation != null) != (nav != null);
+        boolean promptChanged = replugRequired != needsReplug;
         // The two layouts put the song in different rectangles. An old slide would cover the directions.
-        if (switched) skip.cancelSlide();
-        boolean animate = started && (songTransition || artWaitOver) && !switched
+        if (switched || promptChanged) skip.cancelSlide();
+        boolean animate = started && (songTransition || artWaitOver) && !switched && !promptChanged
                 && skip.captureBefore(nav != null ? SplitCard.SONG_AREA : SONG_AREA, this::drawSong);
         if (changed) artWaitEnds = song != null && showArt && !hasArtwork ? now + ART_WAIT_MS : 0;
         else if (artWaitOver) artWaitEnds = 0;
@@ -241,17 +258,18 @@ final class ClusterView extends View {
                 song == null ? -1 : song.durationSeconds);
         Bitmap nextArtwork = hasArtwork ? song.artwork : null;
         boolean nextShowArt = hasArtwork || artWaitEnds != 0;
-        boolean layoutChanged = !started || changed || switched || showArt != nextShowArt;
+        boolean layoutChanged = !started || changed || switched || promptChanged || showArt != nextShowArt;
         if (!layoutChanged && artwork == nextArtwork && !moved && navigation == nav) return;
         shownSong = song;
         started = true;
         navigation = nav;
+        replugRequired = needsReplug;
         showArt = nextShowArt;
         if (nextArtwork != artwork) {
             artwork = nextArtwork;
             artShader = artwork == null ? null : createArtShader(artwork);
         }
-        if (nav != null) splitCard.setData(song, nav, showArt, layoutChanged);
+        if (nav != null) splitCard.setData(song, nav, showArt, layoutChanged, replugRequired);
         else if (layoutChanged) fitText(song);
         invalidate();
         if (animate) {
@@ -300,7 +318,7 @@ final class ClusterView extends View {
                 secondLine = "";
             }
         }
-        artist = truncate(song == null ? "" : clean(song.artist), artistPaint, textWidth);
+        artist = replugRequired ? REPLUG_PHONE : truncate(song == null ? "" : clean(song.artist), artistPaint, textWidth);
         album = truncate(song == null ? "" : clean(song.album), albumPaint, textWidth);
         fitTitleHeight();
     }
@@ -411,6 +429,7 @@ final class ClusterView extends View {
         // A missing artist or album lets the lines above move down, so there is no hole above the progress bar.
         if (!album.isEmpty()) canvas.drawText(album, textCenter, LAST_BASELINE, albumPaint);
         if (!artist.isEmpty()) canvas.drawText(artist, textCenter, artistBaseline(), artistPaint);
+        applyTitleWeight(titlePaint);
         canvas.drawText(firstLine, textCenter, titleBaseline - titlePitch, titlePaint);
         if (!secondLine.isEmpty()) canvas.drawText(secondLine, textCenter, titleBaseline, titlePaint);
     }

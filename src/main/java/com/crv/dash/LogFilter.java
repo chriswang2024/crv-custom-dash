@@ -33,7 +33,7 @@ final class LogFilter {
         "AvApService", "AVPlayer", "CarPlayApService", "StrgSwApService", "ExternalDisplayOutService",
         "LinkManager", "LinkManagerIAP", "HftApService", "BluetoothA2dpService", "WifiApService", "WifiService",
         "wpa_supplicant", "hostapd", "ActivityManager", "DEBUG", "libc", "AndroidRuntime",
-        "CrvSample", "CrvLog", "CrvFeed", "CrvVolume", "CrvTouch", "CrvStartup", "CrvBarBan", "CrvSetup",
+        "CrvSample", "CrvLog", "CrvFeed", "CrvVolume", "CrvTouch", "CrvStartup", "CrvLoudness", "CrvBarBan", "CrvSetup",
         "CrvUpdate", "CrvBubbles", "ClusterNav", "ClusterPage", "ClusterIgnition",
         "am_crash", "am_anr", "am_proc_start", "power_sleep_requested", "power_screen_state", "boot_progress_start"
     };

@@ -61,6 +61,9 @@ final class Updater {
     }
 
     private static boolean start(Context context, boolean automatic, UpdateChannel target, Done done) {
+        // An automatic install that failed leaves its result behind. Collect it here too, since the settings
+        // screen may not have been open to do so, or no later update could start.
+        if (installStarted != 0) status(context);
         if (isBusy()) return false;
         running = true;
         installStarted = 0;

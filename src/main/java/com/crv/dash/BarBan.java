@@ -47,6 +47,11 @@ final class BarBan {
 
     /** Called every tick while the bar should stay off. Cheap when nothing has changed. */
     void hold(long now) {
+        // The guard hands the bar back and removes the lease if it goes stale, as after a clock change.
+        if (active && now >= nextRefresh && !lease.exists()) {
+            active = false;
+            Log.i(TAG, "The guard restored the factory bar. Holding it back again");
+        }
         if (!active) {
             // Cancel first so that a ban is never counted twice, whatever state the head unit was left in.
             send(FUNCTION_CANCEL);

@@ -32,6 +32,7 @@ public final class LogFilterTest {
         check(!a.equals(LogFilter.key(entry("WCP", "tx 123 bytes at 0x7fab12"))), "words do");
         check(!a.equals(LogFilter.key(entry("MCS", "rx 123 bytes at 0x7fab12"))), "tag does");
         check(LogFilter.TAGS.length > 20, "tag list");
+        check(java.util.Arrays.asList(LogFilter.TAGS).contains("CrvLoudness") && keep("I", "CrvLoudness", "x"), "loudness kept");
         System.out.println("LogFilter checks passed");
     }
 

@@ -10,6 +10,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Parcel;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.util.Log;
 
 /**
@@ -25,11 +26,13 @@ final class ClusterPageReader {
     // onNotifyStrgSwStatus. The other listeners in this service handle actual button routing.
     private static final int REGISTER = 3, UNREGISTER = 4, NOTIFY = 1;
     private static final int NAVIGATION = 67, NONE = 63;
+    private static final long RETRY_MS = 15_000;
 
     private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable onChange;
     private Connection connection;
+    private long retryAt;
     private volatile Status status;
 
     ClusterPageReader(Context context, Runnable onChange) {
@@ -37,13 +40,24 @@ final class ClusterPageReader {
         this.onChange = onChange;
     }
 
+    /** Called every tick while the card is on. Retries a refused connection or registration after a while. */
     void start() {
-        if (connection != null) return;
+        if (connection != null && (connection.service == null || connection.listener != null)) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now < retryAt) return;
+        retryAt = now + RETRY_MS;
+        if (connection != null) {
+            connection.register();
+            return;
+        }
         Connection next = new Connection();
         Intent intent = new Intent(SERVICE).setClassName(PACKAGE, PACKAGE + ".StrgSwApService");
         try {
             if (context.bindService(intent, next, Context.BIND_AUTO_CREATE)) connection = next;
-            else Log.w(TAG, "Instrument cluster status service unavailable");
+            else {
+                context.unbindService(next);
+                Log.w(TAG, "Instrument cluster status service unavailable");
+            }
         } catch (SecurityException error) {
             Log.w(TAG, "Instrument cluster status service denied access", error);
         }
@@ -53,6 +67,7 @@ final class ClusterPageReader {
         Connection previous = connection;
         connection = null;
         status = null;
+        retryAt = 0;
         if (previous == null) return;
         if (previous.listener != null) previous.listener.subscribe(UNREGISTER);
         context.unbindService(previous);
@@ -112,16 +127,23 @@ final class ClusterPageReader {
     }
 
     private final class Connection implements ServiceConnection {
+        IBinder service;
         Listener listener;
 
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             if (this != connection) return;
-            listener = new Listener(binder);
+            service = binder;
+            register();
+        }
+
+        void register() {
+            listener = new Listener(service);
             if (!listener.subscribe(REGISTER)) listener = null;
         }
 
         @Override public void onServiceDisconnected(ComponentName name) {
             if (this != connection) return;
+            service = null;
             listener = null;
             update(null);
         }

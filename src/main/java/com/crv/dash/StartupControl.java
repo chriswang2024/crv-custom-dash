@@ -108,6 +108,11 @@ final class StartupControl {
         }
     }
 
+    /** Each ignition gets its own tries, so earlier failures do not leave feedback off for good. */
+    void ignitionOn() {
+        attempts = 0;
+    }
+
     // Stay attached across page changes. The bridge checks the page at the actual button event.
     void feedback(boolean enabled, boolean ready, boolean clear) {
         if (!enabled || !ready) {

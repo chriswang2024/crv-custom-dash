@@ -63,6 +63,9 @@ public final class MainActivity extends Activity {
     private ToggleRow wirelessRow;
     private ToggleRow loudnessRow;
     private RadioGroup loudnessPresets;
+    private ToggleRow equalizerRow;
+    private TextView equalizerButton;
+    private EqualizerDialog equalizerDialog;
     private ToggleRow autoRow;
     private ToggleRow logsRow;
     private TextView logsText, clearLogsButton;
@@ -253,6 +256,17 @@ public final class MainActivity extends Activity {
             });
             card.addView(loudnessPresets);
             card.addView(ui.divider());
+            equalizerRow = ui.toggle("Custom EQ", CardSettings.equalizer(this));
+            equalizerRow.setListener(checked -> {
+                CardSettings.setEqualizer(this, checked);
+                settingsChanged();
+            });
+            card.addView(equalizerRow.view);
+            equalizerDialog = new EqualizerDialog(this, ui, this::settingsChanged);
+            equalizerButton = ui.button("Adjust EQ bands", false, tapped -> equalizerDialog.show());
+            card.addView(equalizerButton, ui.spaced(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0, 8, 0, 6));
+            card.addView(ui.divider());
         }
         ToggleRow bubblesRow = ui.toggle("Climate and volume bubbles", CardSettings.bubbles(this));
         bubblesRow.setHint("Turn on to enable fan, temperature, and volume changes showing as small bubbles at the "
@@ -274,6 +288,19 @@ public final class MainActivity extends Activity {
         });
         card.addView(jam.view);
         return card;
+    }
+
+    private static String wiredEffectsHint(boolean enabled, boolean wireless, String description) {
+        if (!enabled) return description;
+        if (wireless) return "Turn off Wireless CarPlay to use this with USB.";
+        switch (LoudnessControl.status()) {
+            case "ready": return description;
+            case "unplug": return "Unplug the iPhone once to prepare the receiver.";
+            case "busy": return "Restore the factory receiver in the loudness comparison panel first.";
+            case "unsupported": return "The factory receiver build differs from the tested version.";
+            case "error": return "Could not prepare the receiver. Check root access, then turn this off and on.";
+            default: return "Preparing the wired CarPlay receiver.";
+        }
     }
 
     private View clusterCard() {
@@ -488,19 +515,11 @@ public final class MainActivity extends Activity {
             boolean loudness = CardSettings.loudness(this);
             loudnessPresets.setVisibility(loudness ? View.VISIBLE : View.GONE);
             loudnessRow.setChecked(loudness);
-            String hint = "Adds bass to wired CarPlay at lower volumes.";
-            if (loudness && wireless) hint = "Turn off Wireless CarPlay to use this with USB.";
-            else if (loudness) {
-                switch (LoudnessControl.status()) {
-                    case "ready": break;
-                    case "unplug": hint = "Unplug the iPhone once to prepare the receiver."; break;
-                    case "busy": hint = "Restore the factory receiver in the loudness comparison panel first."; break;
-                    case "unsupported": hint = "The factory receiver build differs from the tested version."; break;
-                    case "error": hint = "Could not prepare the receiver. Check root access, then toggle again."; break;
-                    default: hint = "Preparing the wired CarPlay receiver."; break;
-                }
-            }
-            loudnessRow.setHint(hint);
+            loudnessRow.setHint(wiredEffectsHint(loudness, wireless, "Adds bass to wired CarPlay at lower volumes."));
+            boolean equalizer = CardSettings.equalizer(this);
+            equalizerRow.setChecked(equalizer);
+            equalizerRow.setHint(wiredEffectsHint(equalizer, wireless, "Eight adjustable bands for wired CarPlay."));
+            equalizerButton.setVisibility(equalizer ? View.VISIBLE : View.GONE);
         }
 
         Ui.setTextIfChanged(updateText, Updater.status(this));
@@ -582,6 +601,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (open == this) open = null;
+        if (equalizerDialog != null) equalizerDialog.close();
         readerThread.quit();
         super.onDestroy();
     }

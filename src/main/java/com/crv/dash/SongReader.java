@@ -37,8 +37,11 @@ final class SongReader {
     private static final int PLAY_STARTED = 0;
     private static final int PLAY_RESUMED = 2;
 
+    private static final long RETRY_MS = 15_000;
+
     private final Context context;
     private boolean bound;
+    private long retryAt;
     private volatile AudioService audio;
 
     private final ServiceConnection connection = new ServiceConnection() {
@@ -62,8 +65,10 @@ final class SongReader {
         this.context = context.getApplicationContext();
     }
 
+    /** May be called repeatedly. A connection the head unit refused is tried again after a while. */
     void start() {
-        if (bound) return;
+        if (bound || SystemClock.elapsedRealtime() < retryAt) return;
+        retryAt = SystemClock.elapsedRealtime() + RETRY_MS;
         Intent intent = new Intent(SERVICE_INTERFACE);
         intent.setClassName(SERVICE_PACKAGE, SERVICE_PACKAGE + ".AvApService");
         try {
@@ -76,6 +81,7 @@ final class SongReader {
 
     void stop() {
         audio = null;
+        retryAt = 0;
         if (bound) {
             bound = false;
             context.unbindService(connection);

@@ -58,7 +58,8 @@ carplay_connected() {
 }
 
 defer_if_busy() {
-    if carplay_connected || [ "$(getprop sys.hmi_service_keyoff)" = 1 ]; then echo unplug; exit 0; fi
+    if [ "$(getprop sys.hmi_service_keyoff)" = 1 ]; then echo off; exit 0; fi
+    if carplay_connected; then echo unplug; exit 0; fi
 }
 
 receiver_ready() {
@@ -67,11 +68,15 @@ receiver_ready() {
     for pid in $($B pidof jmcs); do
         # The old shell wrapper can still be running after an app upgrade.
         [ "$($B tr '\000' '\n' < "/proc/$pid/cmdline" | $B head -n 1)" = "$RECEIVER" ] || continue
-        if $B awk -v inode="$inode" '$5 == inode && $6 ~ /\/libcrv_loudness\.so$/ {found=1}
-                END {exit !found}' "/proc/$pid/maps"; then
-            $B awk '$2 ~ /:1B58$/ && $4 == "0A" {found=1} END {exit !found}' /proc/net/tcp /proc/net/tcp6
-            return $?
-        fi
+        $B awk -v inode="$inode" '$5 == inode && $6 ~ /\/libcrv_loudness\.so$/ {found=1}
+                END {exit !found}' "/proc/$pid/maps" || continue
+        # AirPlay can advertise a different port. Require a wildcard TCP listener owned by jmcs.
+        $B ls -l "/proc/$pid/fd" | $B awk '
+            FILENAME == "-" && $NF ~ /^socket:\[[0-9]+\]$/ {
+                owned[substr($NF, 9, length($NF) - 9)] = 1
+            }
+            FILENAME != "-" && $4 == "0A" && $2 ~ /^0+:[0-9A-F]+$/ && ($10 in owned) {found=1}
+            END {exit !found}' - /proc/net/tcp /proc/net/tcp6 && return 0
     done
     return 1
 }

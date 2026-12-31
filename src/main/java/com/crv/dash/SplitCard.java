@@ -111,7 +111,7 @@ final class SplitCard {
         paint.setTypeface(face);
     }
 
-    void setData(SongReader.Song song, NavCard card, boolean artSpace, boolean layoutChanged) {
+    void setData(SongReader.Song song, NavCard card, boolean artSpace, boolean layoutChanged, boolean replugRequired) {
         nav = card;
         showArt = artSpace;
         Bitmap next = song == null || song.artwork == null || song.artwork.isRecycled() ? null : song.artwork;
@@ -122,7 +122,13 @@ final class SplitCard {
         if (!layoutChanged) return;
         float width = MUSIC_RIGHT - textLeft();
         String name = song == null ? "" : clean(song.title);
-        artist = ellipsize(song == null ? "" : clean(song.artist), artistPaint, width);
+        artistPaint.setTextScaleX(1f);
+        if (replugRequired) {
+            artist = ClusterView.REPLUG_PHONE;
+            artistPaint.setTextScaleX(Math.min(1f, width / artistPaint.measureText(artist)));
+        } else {
+            artist = ellipsize(song == null ? "" : clean(song.artist), artistPaint, width);
+        }
         fitTitle(name, width);
     }
 
@@ -260,6 +266,7 @@ final class SplitCard {
         float left = textLeft();
         float size = titlePaint.getTextSize();
         float baseline = TEXT_MIDDLE - textHeight(title) / 2 + size * CAP_HEIGHT;
+        ClusterView.applyTitleWeight(titlePaint);
         canvas.drawText(title[0], left, baseline, titlePaint);
         if (!title[1].isEmpty()) {
             baseline += size * TITLE_PITCH;

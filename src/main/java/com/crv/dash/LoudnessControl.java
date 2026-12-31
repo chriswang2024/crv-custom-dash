@@ -12,14 +12,16 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.util.Arrays;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 
-/** Keeps the receiver in stock bypass unless a current factory media volume and preset are available. */
+/** Supervises the wired receiver and publishes the current EQ and loudness settings. */
 final class LoudnessControl {
     static final int LOW = 1, MED = 2, HIGH = 3, EXTRA_HIGH = 4;
     private static final String TAG = "CrvLoudness";
+    private static final long VOLUME_MAX_AGE_MS = 4_000;
     private static final String[] ASSETS = {"setup.sh", "launcher", "libcrv_loudness.so"};
     private static final Executor SETUP = Executors.newSingleThreadExecutor();
     private static volatile String status = "off";
@@ -33,7 +35,8 @@ final class LoudnessControl {
     private final Runnable readVolume = this::sample;
     private boolean unpacked, applying, reading, closed, needsCleanup, paused;
     private int preset = -1, lastVolume = -1, generation, writtenPreset, writtenVolume;
-    private long nextSetup, renewControl;
+    private int[] gains, writtenGains;
+    private long nextSetup, renewControl, volumeSampleTime;
 
     LoudnessControl(Context context, Handler main, SongReader songs) {
         this.context = context.getApplicationContext();
@@ -52,24 +55,43 @@ final class LoudnessControl {
 
     static String status() { return status; }
 
-    void update(int requested, boolean powered) {
+    private boolean enabled() { return preset > 0 || gains != null; }
+
+    boolean needsReplug() { return enabled() && "unplug".equals(status); }
+
+    void update(int requested, int[] requestedGains, boolean powered) {
         if (closed || !supported()) return;
         // Honda restarts jmcs at key-off. Keep the launcher mounted so the
         // first USB handshake on wake doesn't race a second receiver restart.
-        paused = requested != 0 && !powered;
-        if (paused) requested = 0;
+        paused = (requested != 0 || requestedGains != null) && !powered;
+        if (paused) {
+            requested = 0;
+            requestedGains = null;
+        }
+        boolean wasEnabled = enabled();
+        boolean switched = (preset > 0) != (requested > 0) || (gains == null) != (requestedGains == null);
+        boolean changed = preset != requested || !Arrays.equals(gains, requestedGains);
         if (preset != requested) {
             generation++;
             preset = requested;
             nextSetup = 0;
             main.removeCallbacks(readVolume);
-            publish();
+            if (preset == 0) lastVolume = -1;
             if (preset != 0) main.post(readVolume);
         }
+        gains = requestedGains;
+        if (enabled() != wasEnabled) nextSetup = 0;
+        // Try a failed setup again after either switch changes or the ignition comes back on.
+        if (switched && enabled() && "error".equals(status)) {
+            status = "starting";
+            nextSetup = 0;
+        }
+        // The static EQ also needs a heartbeat when volume polling is off or blocked.
+        if (changed || enabled()) publish();
         if (paused) return;
         long now = SystemClock.elapsedRealtime();
         if (applying || now < nextSetup) return;
-        if (preset != 0) {
+        if (enabled()) {
             if ("unsupported".equals(status) || "error".equals(status)) return;
             nextSetup = now + ("ready".equals(status) ? 15_000 : 2_500);
             sync(true);
@@ -90,6 +112,7 @@ final class LoudnessControl {
                 if (closed || preset == 0) return;
                 if (generation == request) {
                     lastVolume = volume;
+                    volumeSampleTime = SystemClock.elapsedRealtime();
                     publish();
                 }
                 main.postDelayed(readVolume, generation == request ? 250 : 0);
@@ -98,14 +121,15 @@ final class LoudnessControl {
     }
 
     private void publish() {
-        if (preset == 0) {
-            lastVolume = -1;
+        if (!enabled()) {
             writtenPreset = 0;
+            writtenGains = null;
             if (control.exists() && !control.delete()) Log.w(TAG, "Could not clear loudness control");
             return;
         }
         long now = SystemClock.elapsedRealtime();
-        if (writtenPreset == preset && writtenVolume == lastVolume) {
+        int volume = now - volumeSampleTime < VOLUME_MAX_AGE_MS ? lastVolume : -1;
+        if (writtenPreset == preset && writtenVolume == volume && Arrays.equals(writtenGains, gains)) {
             if (now < renewControl) return;
             if (control.setLastModified(System.currentTimeMillis())) {
                 renewControl = now + 1500;
@@ -116,11 +140,16 @@ final class LoudnessControl {
         try {
             // Replacing the file atomically lets the receiver treat malformed or expired state as stock.
             try (FileOutputStream out = new FileOutputStream(pending)) {
-                out.write((preset + " " + lastVolume + "\n").getBytes("US-ASCII"));
+                StringBuilder config = new StringBuilder().append(preset).append(' ').append(volume);
+                if (gains != null) {
+                    for (int gain : gains) config.append(' ').append(gain);
+                }
+                out.write(config.append('\n').toString().getBytes("US-ASCII"));
             }
             if (!pending.renameTo(control)) throw new IOException("Could not publish loudness control");
             writtenPreset = preset;
-            writtenVolume = lastVolume;
+            writtenVolume = volume;
+            writtenGains = gains;
             renewControl = now + 1500;
         } catch (IOException error) {
             pending.delete();
@@ -130,7 +159,8 @@ final class LoudnessControl {
 
     private void sync(boolean enable) {
         applying = true;
-        if (enable && !"ready".equals(status)) status = "starting";
+        // Keep a replug request visible while checking whether it has been resolved.
+        if (enable && !"ready".equals(status) && !"unplug".equals(status)) status = "starting";
         ownsOrStarting = true;
         SETUP.execute(() -> {
             String result = setup(enable);
@@ -143,10 +173,10 @@ final class LoudnessControl {
                 }
                 else if ("busy".equals(result) || "unsupported".equals(result)) ownsOrStarting = false;
                 if (paused && !closed) return;
-                if ((!enable && preset != 0 && !closed) || (enable && (preset == 0 || closed))) {
+                if ((!enable && enabled() && !closed) || (enable && (!enabled() || closed))) {
                     nextSetup = 0;
                     if (closed) sync(false);
-                    else update(preset, true);
+                    else update(preset, gains, true);
                 }
             });
         });
@@ -197,6 +227,7 @@ final class LoudnessControl {
         if (!supported()) return;
         closed = true;
         preset = 0;
+        gains = null;
         main.removeCallbacks(readVolume);
         volumeReader.shutdown();
         publish();

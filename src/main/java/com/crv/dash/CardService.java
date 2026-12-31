@@ -177,14 +177,15 @@ public final class CardService extends Service {
         jam.setEnabled(showJam);
         trackIgnition(state);
         bubbles.update(CardSettings.bubbles(this) && state > 0);
-        boolean compensate = !wireless && LoudnessControl.supported() && CardSettings.loudness(this);
+        boolean wiredEffects = !wireless && LoudnessControl.supported();
+        boolean compensate = wiredEffects && CardSettings.loudness(this);
+        int[] eqGains = wiredEffects && CardSettings.equalizer(this) ? CardSettings.equalizerGains(this) : null;
         boolean wantsAudio = state > 0 && (card || compensate);
-        if (wantsAudio != audioRequested) {
-            audioRequested = wantsAudio;
-            if (wantsAudio) songs.start();
-            else songs.stop();
-        }
-        loudness.update(compensate ? CardSettings.loudnessPreset(this) : 0, state > 0);
+        // Starting again does nothing once connected, and retries a connection that was refused.
+        if (wantsAudio) songs.start();
+        else if (audioRequested) songs.stop();
+        audioRequested = wantsAudio;
+        loudness.update(compensate ? CardSettings.loudnessPreset(this) : 0, eqGains, state > 0);
         startup.wireless(wireless && state > 0 && !LoudnessControl.blocksWireless() && !WifiTest.isRunning(this));
         if (state == 0) MainActivity.closeIfOpen();
         // Only live wheel feedback needs the extra logcat process. Diagnostics has its own reader.
@@ -209,10 +210,8 @@ public final class CardService extends Service {
             if (!CardSettings.needsService(this)) stopSelf();
             return;
         }
-        if (!cardActive) {
-            cardActive = true;
-            page.start();
-        }
+        cardActive = true;
+        page.start();
         if (presentation != null && !presentation.isShowing()) {
             navigation.stop();
             hide();
@@ -224,6 +223,7 @@ public final class CardService extends Service {
         if (view != null) {
             // The view includes the opaque page cover. Yield it during interruptions and page changes.
             view.setVisibility(visible ? android.view.View.VISIBLE : android.view.View.INVISIBLE);
+            render();
             renderRange();
         }
         startup.feedback(feedback, view != null && buttons != null && buttons.isListening()
@@ -237,6 +237,7 @@ public final class CardService extends Service {
         if ((state > 0) == wasOn) return;
         main.removeCallbacks(autoUpdateTick);
         if (state <= 0) return;
+        startup.ignitionOn();
         long now = System.currentTimeMillis(), last = CardSettings.lastAutoUpdateCheck(this);
         autoTries = 0;
         // A clock that moved backwards cannot say how long ago it was, so check.
@@ -256,7 +257,7 @@ public final class CardService extends Service {
     }
 
     private void render() {
-        if (view != null) view.setData(track, navCard);
+        if (view != null) view.setData(track, navCard, loudness.needsReplug());
     }
 
     private void renderRange() {
