@@ -49,9 +49,9 @@ Boosts bass around 55 Hz in wired CarPlay at low volumes. Choose **Low**, **Med*
 
 ### Custom EQ
 
-In **Head unit**, turn on **Custom EQ** and choose **Adjust EQ bands**. Use the **Preset** dropdown to compare **Flat**, **Bass Boost**, **Rock**, **Vocal**, **Bright**, and **Reduce Rattle** while music plays. The **+** and **−** buttons move each band by 0.5 dB, up to 6 dB in either direction. Adjusting a band saves the resulting curve as **Custom**, which you can return to after trying any preset.
+In **Head unit**, turn on **Custom EQ** and choose **Adjust EQ bands**. Use the **Preset** dropdown for various EQ presets, or tune your own. The **+** and **−** buttons move each band by 0.5 dB, up to 6 dB in either direction. Adjusting a band saves the resulting curve as **Custom**, which you can return to after trying any preset.
 
-Custom EQ processes wired CarPlay music on Honda firmware `1.F1A7.11` and can be used with Dynamic Loudness Compensation. If Dashi asks you to unplug the iPhone, reconnect it once the receiver is ready. To find a door rattle, center Honda’s tone controls, turn off Dynamic Loudness Compensation while tuning, and try small cuts at 63, 100, and 160 Hz one at a time on a song that reliably rattles the door.
+Custom EQ processes wired CarPlay music on Honda firmware `1.F1A7.11` and can be used with Dynamic Loudness Compensation. If Dashi asks you to unplug the iPhone, reconnect it once the receiver is ready.
 
 ## Wireless CarPlay
 
