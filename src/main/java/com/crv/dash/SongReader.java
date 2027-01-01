@@ -35,7 +35,10 @@ final class SongReader {
 
     // AvConst.Status values returned by getPlayStatus.
     private static final int PLAY_STARTED = 0;
+    private static final int PLAY_PAUSED = 1;
     private static final int PLAY_RESUMED = 2;
+    // Honda routes IPOD_KEY_PLAY_PAUSE through the CarPlay/iPod playback remote.
+    private static final int PLAY_PAUSE_KEY = 80, METER_REQUESTOR = 2, NO_OPERATION = -1;
 
     private static final long RETRY_MS = 15_000;
 
@@ -125,6 +128,22 @@ final class SongReader {
         }
     }
 
+    /** Sends a toggle to the selected media source from the card's reader thread. */
+    void togglePlayback() {
+        AudioService service = audio;
+        if (service == null) return;
+        try {
+            int activeSource = (Integer) service.currentSource.invoke(service.remote);
+            int source = titleSource(activeSource);
+            if (source < 0 || audio != service) return;
+            if (!service.togglePlayback(activeSource, source)) {
+                Log.w("CrvFeed", "Factory audio service did not accept Enter for source " + source);
+            }
+        } catch (IllegalAccessException | InvocationTargetException | RuntimeException | LinkageError error) {
+            Log.w("CrvFeed", "Could not toggle playback from Enter", error);
+        }
+    }
+
     static final class Song {
         final String title;
         final String artist;
@@ -182,6 +201,7 @@ final class SongReader {
         private final Method displayData;
         private final Method dataPayload;
         private final Method artwork;
+        private final Method inputKeyEvent, pause, resume;
         private final TrackMetadata metadata = new TrackMetadata();
         private boolean readFailureLogged;
         private Song lastSong;
@@ -212,6 +232,38 @@ final class SongReader {
                 artMethod = null;
             }
             artwork = artMethod;
+            inputKeyEvent = optionalMethod(serviceType, "inputKeyEvent", int.class, boolean.class,
+                    int.class, int.class);
+            pause = optionalMethod(serviceType, "pause", int.class);
+            resume = optionalMethod(serviceType, "resume", int.class);
+        }
+
+        private static Method optionalMethod(Class<?> type, String name, Class<?>... arguments) {
+            try {
+                return type.getMethod(name, arguments);
+            } catch (NoSuchMethodException unavailable) {
+                return null;
+            }
+        }
+
+        boolean togglePlayback(int activeSource, int source) throws IllegalAccessException, InvocationTargetException {
+            if (source == CARPLAY || source == IPOD) {
+                if (inputKeyEvent == null) return false;
+                boolean pressed;
+                boolean released;
+                try {
+                    pressed = (Boolean) inputKeyEvent.invoke(remote, PLAY_PAUSE_KEY, true, METER_REQUESTOR, NO_OPERATION);
+                } finally {
+                    released = (Boolean) inputKeyEvent.invoke(remote, PLAY_PAUSE_KEY, false, METER_REQUESTOR, NO_OPERATION);
+                }
+                return pressed && released;
+            }
+            int status = (Integer) playStatus.invoke(remote, source);
+            Method command = null;
+            if (status == PLAY_PAUSED) command = resume;
+            else if (status == PLAY_STARTED || status == PLAY_RESUMED) command = pause;
+            return command != null && (Integer) currentSource.invoke(remote) == activeSource
+                    && (Boolean) command.invoke(remote, source);
         }
 
         Song readSong() throws NoSuchMethodException, IllegalAccessException,

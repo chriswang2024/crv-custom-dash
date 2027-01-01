@@ -18,13 +18,13 @@ final class StartupControl {
     private static final String ROOT = "/data/local/crv-wcp/";
     private static final File POPUP_ACTIVE = new File("/sdcard/crv-dash/popup.active");
     private static final File WIRELESS_STATUS = new File(ROOT + "wireless.status");
+    private static final long POPUP_RETRY_MS = 45_000;
     private static final Executor POPUPS = Executors.newSingleThreadExecutor();
     private static final Executor WIRELESS = Executors.newSingleThreadExecutor();
     private final File popupLease;
     private final File wirelessLease;
     private boolean tryingWireless, supervisingPopup, checkedWireless;
     private long nextPopupTry, nextPopupTouch, nextWirelessTouch;
-    private int attempts;
 
     StartupControl(Context context) {
         popupLease = new File(context.getFilesDir(), "popup.lease");
@@ -108,11 +108,6 @@ final class StartupControl {
         }
     }
 
-    /** Each ignition gets its own tries, so earlier failures do not leave feedback off for good. */
-    void ignitionOn() {
-        attempts = 0;
-    }
-
     // Stay attached across page changes. The bridge checks the page at the actual button event.
     void feedback(boolean enabled, boolean ready, boolean clear) {
         if (!enabled || !ready) {
@@ -121,7 +116,6 @@ final class StartupControl {
                 if (!enabled && hasFeedback()) submit(POPUPS, "popup_stop.sh");
             }
             supervisingPopup = false;
-            if (!enabled) attempts = 0;
             nextPopupTouch = nextPopupTry = 0;
             return;
         }
@@ -131,11 +125,9 @@ final class StartupControl {
         nextPopupTouch = now + 2000;
         supervisingPopup = true;
         if (feedbackActive()) {
-            attempts = 0;
             nextPopupTry = 0;
-        } else if (clear && attempts < 3 && now >= nextPopupTry) {
-            attempts++;
-            nextPopupTry = now + 45000;
+        } else if (clear && now >= nextPopupTry) {
+            nextPopupTry = now + POPUP_RETRY_MS;
             submit(POPUPS, "popup_start.sh");
         }
     }

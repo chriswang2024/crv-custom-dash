@@ -5,9 +5,8 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 
 /**
- * Follows the head unit's own log as root for the steering wheel's skip and volume buttons, so that the card can
- * show them. It stores nothing: the lines that explain a skip that did not work (the wheel switch, the button
- * handed to the CarPlay stack, "Forwarding ... button to iAP2 driver") are kept by {@link LogRecorder}.
+ * Follows the head unit's log as root for steering wheel volume, skip and Enter events.
+ * {@link LogRecorder} keeps the diagnostic history.
  *
  * A skip that works leaves three kinds of line: the wheel switch (StrgSwApService), the button handed to
  * the CarPlay stack (inputButtonEvent) and "Forwarding ... button to iAP2 driver".
@@ -17,15 +16,17 @@ final class ButtonRecorder {
     interface SkipListener { void onSkip(int action); }
     private final VolumeListener volume;
     private final SkipListener skip;
+    private final Runnable enter;
     private volatile boolean listening;
 
     boolean isListening() {
         return running && listening;
     }
 
-    ButtonRecorder(VolumeListener volume, SkipListener skip) {
+    ButtonRecorder(VolumeListener volume, SkipListener skip, Runnable enter) {
         this.volume = volume;
         this.skip = skip;
+        this.enter = enter;
     }
 
     private static final String SU = "/system/xbin/su";
@@ -76,6 +77,7 @@ final class ButtonRecorder {
         try {
             android.util.Log.i("CrvFeed", marker);
             BufferedReader lines = new BufferedReader(new InputStreamReader(started.getInputStream(), "UTF-8"));
+            EnterButton enterButton = new EnterButton();
             String line;
             while (running && (line = lines.readLine()) != null) {
                 if (!listening) {
@@ -85,6 +87,10 @@ final class ButtonRecorder {
                 if (line.contains("ExternalDisplayOutService")) {
                     int level = VolumeFeedback.parse(line);
                     if (level >= 0 && StartupControl.feedbackActive()) volume.onVolume(level);
+                    continue;
+                }
+                if (enterButton.pressed(line)) {
+                    enter.run();
                     continue;
                 }
                 int action = SkipFeedback.parse(line);

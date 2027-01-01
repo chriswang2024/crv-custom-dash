@@ -10,6 +10,7 @@ import android.hardware.display.DisplayManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.SystemClock;
 import android.view.Display;
 import android.view.Window;
 import android.view.WindowManager;
@@ -80,6 +81,19 @@ public final class CardService extends Service {
             view.showSkip(action);
             main.removeCallbacks(skipTick);
             main.postDelayed(skipTick, SKIP_DELAY_MS);
+        });
+    }
+
+    private void onEnter() {
+        long pressedAt = SystemClock.elapsedRealtime();
+        main.post(() -> {
+            if (!showsFeedback()) return;
+            reader.post(() -> {
+                if (SystemClock.elapsedRealtime() - pressedAt < POLL_MS && ignition.state() > 0
+                        && page.isNavigation() && CardSettings.isEnabled(this) && CardSettings.feedback(this)) {
+                    songs.togglePlayback();
+                }
+            });
         });
     }
 
@@ -188,9 +202,9 @@ public final class CardService extends Service {
         loudness.update(compensate ? CardSettings.loudnessPreset(this) : 0, eqGains, state > 0);
         startup.wireless(wireless && state > 0 && !LoudnessControl.blocksWireless() && !WifiTest.isRunning(this));
         if (state == 0) MainActivity.closeIfOpen();
-        // Only live wheel feedback needs the extra logcat process. Diagnostics has its own reader.
+        // Only the wheel controls need this logcat process. Diagnostics has its own reader.
         if (feedback && state > 0 && buttons == null) {
-            buttons = new ButtonRecorder(this::onVolume, this::onSkip);
+            buttons = new ButtonRecorder(this::onVolume, this::onSkip, this::onEnter);
             buttons.start();
         } else if ((!feedback || state <= 0) && buttons != null) {
             buttons.stop();
@@ -237,7 +251,6 @@ public final class CardService extends Service {
         if ((state > 0) == wasOn) return;
         main.removeCallbacks(autoUpdateTick);
         if (state <= 0) return;
-        startup.ignitionOn();
         long now = System.currentTimeMillis(), last = CardSettings.lastAutoUpdateCheck(this);
         autoTries = 0;
         // A clock that moved backwards cannot say how long ago it was, so check.

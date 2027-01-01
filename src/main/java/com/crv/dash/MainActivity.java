@@ -540,9 +540,10 @@ public final class MainActivity extends Activity {
                     + "buttons. Select Navigation on the instrument cluster to see Dashi.";
         else if (StartupControl.feedbackActive())
             feedbackStatus = "Dashi is now handling volume changes and skips from the steering wheel buttons.";
-        else feedbackStatus = "While parked, select Navigation and leave the buttons idle for a few seconds.";
+        else feedbackStatus = "Dashi keeps trying when Navigation is selected. While parked, leave the buttons idle "
+                + "for a few seconds.";
         feedbackRow.setHint("Turn on to suppress the factory volume and skip track overlay and show volume changes "
-                + "and track skips on Dashi instead.\nStatus: " + feedbackStatus);
+                + "and track skips on Dashi instead. On Navigation, Enter toggles play/pause.\nStatus: " + feedbackStatus);
 
         int found = CardSettings.setupResult(this);
         if (SetupCheck.isRunning()) {
